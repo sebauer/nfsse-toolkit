@@ -200,6 +200,59 @@ vertices in model units, scale, box, textures, labels, effect points, morphs, wh
 textures as RGBA PNGs (index 254 in the 'off' colour, plus `<shape>_254.png` as a mask; `<shape>_cop.png` with
 the indices 250 ... 253, else 0). EA artwork: it stays out of the repository.
 
+### Car material maps (`car_materials.py`; not a game format)
+
+Not in the game: the game draws the car unlit, and its models are split only by texture (paint, windows, trim and
+lamps are painted into the same pictures). A material map gives every texel of every body texture of a car one
+material class, so that a renderer can light paint, glass, trim and lamps differently (NFSSE Reloaded:
+`materials/<CAR>.json`, read by `car_mesh.gd`). It holds class letters and UV shapes only, no pixels of the game,
+so it may live in a repository. JSON (UTF-8):
+
+```
+{
+ "format": "nfsse-car-materials/1",
+ "car": "F512TR",
+ "source": "heuristic (car_materials.py suggest) + hand corrections (regions)",   free text
+ "paint_hue_deg": 5.0,                  the heuristic's paint hue (null: white / silver / black car,
+ "paint_grey_value": 0.7,                then the paint's grey value); informative only
+ "classes": {"paint": {...}},           optional, reserved for per-car material values (not read yet)
+ "textures": {
+  "rsid": {                             key = the texture PNG's name without .png (cfm.py export: the
+   "size": [292, 94],                   low model's textures are low_<name>); '@<name>' = a slot without
+   "default": "paint",                  a picture (F512TR '@red'); size = the picture's width, height
+   "grid": ["pppttt...", ...],          optional: one string per row, one letter per texel (scaled nearest
+                                        if its size differs): p paint, g glass, t trim, c chrome, r rubber,
+                                        l light
+   "regions": [                         optional, applied in order over default and grid
+    {"class": "glass", "px": true, "note": "side window", "poly": [[140, 11], [152, 6], ...]},
+    {"class": "trim", "rect": [0.2, 0.67, 0.55, 0.81]}
+   ]
+  }, ...
+ }
+}
+```
+
+Classes (the order is the class id): paint (body colour), glass (windows), trim (black plastic, grilles, rubber
+seals, underside), chrome (chrome, headlight reflectors and lenses, exhaust tips), rubber (tyres), light (tail,
+brake and indicator lenses). Regions: `rect` [u0, v0, u1, v1] or `poly` [[u, v], ...] in UV coordinates (0 ... 1,
+v down as in the picture) or, with `"px": true`, in texels of `size` (x right, y down); a texel belongs to a region
+if its centre lies inside. A texture without an entry, or a car without a map, is paint everywhere.
+
+```
+python3 nfsse/car_materials.py suggest <car model dir> <out.json>            # first proposal (colour heuristic)
+python3 nfsse/car_materials.py preview <car model dir> <map.json> <out.png> [scale]   # classes tinted in
+python3 nfsse/car_materials.py check   <map.json> [<car model dir>]          # validate (and against the car)
+```
+
+`<car model dir>` = a `cfm.py export` folder (`<dir>/<CAR>.json` + PNGs). The heuristic (`classify`): tail-light
+texels (index 254 mask) and saturated red / orange / yellow away from the paint hue = light; near black (value
+< 0.10) = trim; grey (saturation < 0.35) = glass, darker than 0.18 trim, brighter than 0.72 chrome; saturated near
+the paint hue = paint; the rest paint; textures `bott`, `shad` = trim, `circ` = rubber; then a 3×3 majority filter.
+The paint hue is the peak of the hue histogram of the saturated texels; with fewer than 15 % saturated texels the
+car counts as white / silver / black: grey near the paint's grey value (70th percentile) = paint, darker grey =
+glass (light cars) or trim, much brighter = chrome. It is a proposal: windscreens seen from above are often near
+black (trim), shaded light paint becomes glass, a black car's windows stay paint; correct with `regions`.
+
 ## QFS / RefPack (`qfs.py`)
 
 EA's LZ77 variant. Header `10 FB` (or `11 FB` with an extra 3-byte compressed size), then the
