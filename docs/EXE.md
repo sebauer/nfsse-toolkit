@@ -1000,6 +1000,34 @@ Open: the crash mode `0x1cfe0` and the car-against-car impulse `0x2afb8` (not re
 `+0x80` for the player car (prop gate), the yaw controller of the rally mode, ABS and traction control (not ported), the pedal rates (not emulated),
 (the statistics clock `[0x65c94]` is 1/60 s: +2 per race tick at `0x63551`).
 
+## Crash mode (car mode 4; ported in nfsse-reloaded `crash_body.gd`, `verify/emu/crash.py`)
+
+Rigid-body crash / roll-over, entered from the trigger in `0x3fed4` (|across| ≥ 24 m/s and `+0x70` > 35 m/s; mode
+M 34/45; `0x3fed0` is a bare `ret`; `[0x5c270]` points to car 1). Compared with the EXE tick by tick: trigger and
+kick exact, body within millimetres for 10–15 ticks, then the runs diverge (chaotic tumbling; the port's
+`integrate` is float, about 1e-4 per tick, and flips a 1/256 truncation sooner or later); the end of the crash
+(drive on or reset) is the same in 25 of 28 runs, the reset lands at the same place (EXE 132.48/888.11, port
+132.47/888.17).
+
+- **Body** (car `+0xc0`): rows m0/m1/m2 of the rotation matrix, position `+0x24`, velocity `+0x30`, angular
+  velocity w `+0x3c`, mass `+0x60`, inertia `+0x64`, inverse `+0x68`/`+0x6c`, half extents `+0x74..+0x7c`, timer
+  `+0x80`. Mass, inertia and half extents come from the car's `.PDN` (Viper: half 0.962/0.574/2.2617, mass 1.0395,
+  inertia 2.0345); without it Reloaded uses the model box, mass 1, inertia 2.
+- **Start** `0x1cbb0`: matrix = Rx(−pitch) · Rz(roll) · Ry(−heading). **Kick** `0x78204`: w += row0 · k0 − row1 · k1
+  + row2 · kb (target angle rounded to 1/64 units).
+- **Integrate** `0x2c9c0`: dt `0x888`, damping vel >> 6, g `0x53b6`.
+- **Plane** `0x2a334` (push active, `[0xa678]` = 1) and **impulse** `0x2a918`: restitution `0x7333`, friction
+  `0xcccc`, with the >> 8 truncations and an in-place cross-product bug (the second cross product reads values
+  already overwritten).
+- **Road frame** `0x7dbd8` in fixed point: the normalisation through `0x2c25c` comes out about 2 % short.
+- **Crash walls** (`0x1d173`, `0x1d293`, `0x1d364`): barrier << 13 plus 1.0 m (`[0xa5c8]`, with a fence or node
+  mode 5 = bridge) or 3.25 m (`[0xa5cc]`); mode 4 adds the ceiling plane P + 7B.
+- **End** thresholds `0xf70a`, `0x8f5`, `0xb333`, `0xe666`. **Reset** uses the lane width table `0x7d15c` (built at
+  `0x7df41`, half lane width as offset). **Drive on** `0x1ceb4`: yaw = (−w.y · 40.74 − yaw) / 2.
+- **Not ported:** the traffic check `0x1d7fd`, car-to-car contact in mode 4, other cars than the player in mode 4,
+  the crash camera (mode 60). `crash_sound` / `crash_impact` are set by the port; the sound code plays them
+  separately (see Car sound).
+
 ## Car sound (research, nothing patched)
 
 Read from the code; the BNK format is in `docs/FORMATS.md`, the port is nfsse-reloaded's `car_sound.gd`.
