@@ -1124,6 +1124,10 @@ camera (`0x7fb58`). Distance volume `0x7fb2c` = 127 × (32 m − distance) / 32 
   45 m/s 2 × speed, at most 127); the front squeal (voice 4) waits behind it. The game has no tunnel echo or
   reverb: the flags of `0x4008c` are read only in `0x53338` (and by the police code `0x80533`). Ported in
   `car_sound.gd`, emulated (`verify/emu/sound.py ambient`, 1140 ticks on three tracks).
+  *Reloaded-only* (nfsse-reloaded `car_sound.gd` `smooth_tunnel`, not EXE behaviour): the game switches the tunnel
+  values (and the TR6 slot 80 one-shots) on and off within one tick at a portal. Reloaded can crossfade volume and
+  pitch of slot 41 between the open-road and the tunnel values over a set time (default 0.25 s) and fade slot 80
+  in and out with the same ramp (stopped after the exit instead of playing on). Off gives the game's values.
 - **Roadside loop** (`0x5337a`), slot 62: on node types 14 / 17 (`+0x4ca`) panned fully to one side, on 15 / 18
   (`+0x4ce`) to the other; the volume rises by 5 per tick up to 125 and falls by 5 after, on voice / channel 11,
   pitch 64. Stretches: TR2 14, TR3 14 and 15, TR6 18 (the waterfall on the bridge), TR7 17. **Track 7:** its bank
