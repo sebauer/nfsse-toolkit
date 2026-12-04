@@ -436,6 +436,18 @@ Above and below the picture the first and the last pixel colour fill the view as
 (`0x4ab18`). nfsse-reloaded (`main.gd`, `HORIZON_RING_LO` / `HORIZON_RING_HI`) uses these values for
 tr1 ... tr7; the picture's y centre from `fam.py horizon` is only right for the open roads.
 
+Scaling with the resolution. The quad offsets are scaled at `0x4adeb` ... `0x4ae2b` by view record `+4` × record
+width / screen width `[0x63e30]` (16.16), which is 1 for the full views at 640×480 (record 3: 640 / 640). The
+projection works in whole pixels (`[0x1456c]` = 0). The ring points (`0x4a64c`) lie at table `+0x04` = 0 height with
+radius `+0x1c` = 96 around the camera (the translation by the camera position >> 18 is negligible), so the ring
+line is the projected horizon line. In the enhanced hi-res builds (NFS1024 / NFS1280) the records and `[0x63e30]`
+both grow with the width, so the factor stays 1 and the picture still covers 2 × hi = 224 pixels: relative to
+the screen it is only half as tall at 1280×960 (0.625 at 1024×768) as in the original, and with the unchanged
+32-row top bar the chase centre moves to row 496 of 960 (51.7 % instead of 46.7 %). Measured on TR7 against an
+in-game screenshot of NFS1280.EXE (a tower 65 px high instead of 130 px, same width) and confirmed against the
+original NFS.EXE at 640×480 by Sebastian, which matches nfsse-reloaded's derivation. The smaller ring of the
+hi-res builds is a side effect of the hi-res patch and is left as it is.
+
 ## Camera (research, nothing patched)
 
 Read from the code (static, not compared in the game or the emulator). Ported to nfsse-reloaded's `main.gd`.
