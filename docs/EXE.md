@@ -1062,8 +1062,7 @@ Read from the code; the BNK format is in `docs/FORMATS.md`, the port is nfsse-re
 with the calls into the sound library replaced by a log. Against the port over five drives (acceleration with
 lift-off, standing start with wheelspin, cornering, full braking, slalom; 2030 ticks): shift sounds on the same
 ticks and channels, engine and tyre voices with the same slot, volume, pitch and pan apart from single steps
-where the float physics is a tick early or late. Read only, not run: walls (`0x404f0`), track sections (tunnel,
-bridge, roadside), the horn, outside views, everything about opponents, traffic and car-to-car crashes, and the
+where the float physics is a tick early or late. Read only, not run: walls (`0x404f0`), the horn, outside views, everything about opponents, traffic and car-to-car crashes, and the
 library below its entry points (so: how volume and pitch values become samples).
 
 **Banks.** `0x52774` loads four banks per race (`0x52718` → library `0x8b820`, `0x958f5`): the player car's
@@ -1096,8 +1095,8 @@ the effects volume `[0x4da67 + 75 × player]` / 127; 0 skips the whole pass.
 | 38 / 40 | collision | 4 / 12 | front / rear tyres on a surface with the traction flag (gravel) |
 | 41 | collision | 5 | wind and road noise, loop, priority 90 |
 | 42 / 43 | collision | 4 / 12 | front / rear tyre squeal, priority 50 |
-| 62 | collision | 11 | roadside loop (61 on track 7) |
-| 80 | collision | 15 | random one-shot in tunnels on track 5 |
+| 62 | collision | 11 | roadside loop (61 on track 7: bank COLLSWMT, pitch 0) |
+| 80 | collision | 15 | track 5 (TR6) tunnel: one-shot on voice 15, chance 2185/65536 per tick (`0x53471`), volume and pan random 0..126 |
 | 39, 45..58, 63 | collision | | opponents and traffic (`0x52b10`, `0x800a0`), not read |
 
 Channel 4 is shared: a crash takes it from the squeal (80 ≥ 50), the shift sound does not get it while the front
@@ -1117,9 +1116,20 @@ camera (`0x7fb58`). Distance volume `0x7fb2c` = 127 × (32 m − distance) / 32 
 - **Wind / road noise** (`0x53434`), slot 41: volume = 2 × speed (`+0x70`, m/s), pitch 64. On a shoulder
   (surface `+0x4a2` ≠ 0) volume × 1.25 and pitch 24; in a tunnel (`+0x4aa`, node types 4, 7, 9, 12, 13)
   volume + 20 and pitch 94; on node types 5 and 18 (`+0x4c6`) the pitch swings between 64 and 94 by speed / 2
-  per tick. Outside the cockpit views × 0.6. At most 127.
+  per tick. Outside the cockpit views × 0.6. At most 127. In tunnels there is no × 0.6 (volume 2 × speed + 20,
+  pitch 94). The swing direction `[0xe36c]` starts as 1 (data) and is not reset per race. **Track 5 (TR6) bridge**
+  (mode 18, nodes 547..585): the pitch is not swung; `0x5356d` plays slot 33 through the one-shot path of `0x52ecc`
+  on voice 4 **every tick** (restart, pitch 64, pan 64), volume by band i = 2 × speed / 10 − 2 through the jump
+  table at code `0x5331c` (10–14 m/s 25, 15–24 30, 25–29 40, 30–34 50, 35–39 65, 40–44 75; below 10 or from
+  45 m/s 2 × speed, at most 127); the front squeal (voice 4) waits behind it. The game has no tunnel echo or
+  reverb: the flags of `0x4008c` are read only in `0x53338` (and by the police code `0x80533`). Ported in
+  `car_sound.gd`, emulated (`verify/emu/sound.py ambient`, 1140 ticks on three tracks).
 - **Roadside loop** (`0x5337a`), slot 62: on node types 14 / 17 (`+0x4ca`) panned fully to one side, on 15 / 18
-  (`+0x4ce`) to the other; the volume rises by 5 per tick up to 125 and falls by 5 after.
+  (`+0x4ce`) to the other; the volume rises by 5 per tick up to 125 and falls by 5 after, on voice / channel 11,
+  pitch 64. Stretches: TR2 14, TR3 14 and 15, TR6 18 (the waterfall on the bridge), TR7 17. **Track 7:** its bank
+  COLLSWMT has slot 61 but not 62: the left side (mode 17) plays slot 61 at pitch 0; the right side and the
+  fade-out ask for 62, the library returns −8 for a slot no loaded bank has (`0x95a7a`, `[0x161224 + 4 × slot]`
+  = 0), so slot 61 keeps its last volume for the rest of the race (literal reading, emulated, not heard).
 - **Tyres** (`0x7fcbc` → `0x52e1c` → `0x52d2c`), only while the engine sound runs (`[0xded4]`). Input are the
   slide amounts of the axles, car `+0x405` front and `+0x409` rear (see below). Front, channel 4: playing
   while the amount is > 0, pitch = its integer part every tick, volume = amount × distance volume / 128, which
@@ -1262,8 +1272,13 @@ Not confirmed by emulation or in the game.
   of the camera gets pan 0. Outside views: the engine pans by that angle (`0x537b3`); front and rear squeal and the
   horn (`0x5316c`, centred below distance 2) too; inside, the front squeal pans by −`+0x411` × 6, the rear is
   centred (angle `0x80`). The squeal pan sign: the EXE negates `+0x411` (`0x7fd21`).
-- **Track 5 bridges:** the wind code replays slot 33 every tick on bridges (`0x5356d`, volume by speed band, jump
-  table `0x4331c`) and a tunnel slot 80; not ported.
+- **Track-section sounds:** see "Wind / road noise" and "Roadside loop" above (bridge wind, TR6 tunnel slot 80,
+  roadside loops; ported and emulated). `0x52ecc(voice, slot, pitch, vol, [pan])`: slots 0x20..0x25 and 0x50
+  always start anew (one-shot path); for other slots the same slot on the voice is updated, a different slot ≤
+  0x25 that is still playing blocks the start, anything else starts; `[0xded0]` (global mute) forces volume 0.
+  Track numbers (`[0x4da12]`): cy 0, cl 1, al 2, tr1 3, tr2 4, tr6 5, tr3 6, tr7 7, tr4 8.
+- **Police sounds** (not ported): `0x800a0` siren slot 98 on voice 9; while the view car is in a tunnel slot 100
+  plays on voice 11 every 4 ticks (`0x8053d`); `0x530b0` plays slot 97, driven by `[0xa814]`.
 - Open: the mixer's volume-to-loudness curve (assumed linear), car-to-car sounds (`0x1c769`), the wall trigger
   `0x404f0` itself (read, not emulated).
 
