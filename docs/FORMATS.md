@@ -63,7 +63,7 @@ other without padding) with four parts:
 | Part | Content |
 |---|---|
 | 0 | `wwww` of FSH: road, terrain, wall, fence textures (80×40, 80×80, 32×96, 128×256, 179×89, ...) |
-| 1 | `wwww` of FSH, one per roadside object: one `0x7b` shape `0000`, at most 128×128 |
+| 1 | `wwww` of FSH: open roads one FSH per roadside object slot (one `0x7b` shape `0000`, at most 128×128); circuits (TR) a single FSH, slot k = shape `NN00` (NN = k, decimal; up to 205 px high) |
 | 2 | FSH with `!pal` (`0x22`) and `horz`, the horizon (see below) |
 | 3 | `wwww` with a small 3D object (`ORIP`) and its textures |
 
@@ -71,6 +71,10 @@ The `T`/`M`/`R` variants differ in colours; `ETRACKFM` is close to `R` except fo
 Object sprites use index 255 as transparent. Their palette is found in one of three places: a
 `0x22` attachment behind the shape, listed `!pal`/`!PAL` shapes (`0x24`), or an unlisted `0x22`
 block between the directory and the first shape.
+The slot is the one of the TRI prop description (`+0x02` / 4); an animated description (flag bit 2) shows the
+slots slot ... slot + frames − 1 in turn (EXE.md "Animated props"). `python3 nfsse/fam.py anim <TRI> <FAM> <dir>`
+exports them; the converter's glb only has the first. Its textures match the `R01` / `001` variant (frame 0 within
+3 of 255 per channel; transparent pixels black).
 
 The horizon `horz` is an 8-bit shape (`0x7b`): 640 pixels wide and 97 to 130 high on the open roads,
 456 to 960 wide and 110 to 279 high on the circuits (TR). 640 pixels cover 180° of heading on the open
@@ -394,9 +398,12 @@ counts at file `+0x16214` / `+0x16218` (`[0x56608]` = file start).
 
 | Offset | Description record | Checked |
 |---|---|---|
-| `+0x00` | u8 flags (bit 2 animated) | |
+| `+0x00` | u8 flags: bit 2 animated (type 4); bits 0 / 1 corner order of the two sides (type 6) | EXE `0x595f6`, `0x596a9` |
 | `+0x01` | u8 type: 1 = 3D model, 4 = bitmap, 6 = two-sided bitmap | EXE `0x4f98e` |
+| `+0x02` | u8 texture: bitmaps object slot × 4 (the low bits add to the LOD copy), 3D models the model index | EXE `0x5961b`, `0x594f0` |
+| `+0x03` | u8 texture of the second side (type 6), slot × 4 | EXE `0x59746` |
 | `+0x04` | i32 width, 16.16 m (bitmaps; two-sided: `+0x08` second width) | EXE `0x4fa41` |
+| `+0x08` | animated (flag bit 2): u8 frame count, `+0x09` u8 clock ticks (1/60 s) per frame; the frames are the next slots | EXE `0x595f6` |
 | `+0x0c` | i32 height, 16.16 m (bitmaps) | EXE `0x4fa6a` |
 
 | Offset | Placed prop | Checked |

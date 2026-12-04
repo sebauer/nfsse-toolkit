@@ -287,7 +287,7 @@ detail table (index 28 at the stock distance).
 | `0x56620` | 6 bytes per block: detail value u8 (+0), first vertex u16 (+2), vertex count u16 (+4); written at `0x4fe94` |
 | `[0x565c4]`, `[0x565c0]` | scenery object vertex and object counters (buffers `0x4f540`/`0x51f70`/`0x549a0`) |
 | `0x60cd8` | texture pointers, indexed by the ids in the block headers (header use: from emulation) |
-| `0x61ed8` | 256 pointers, read only (looks like a per-vertex buffer, but is not) |
+| `0x61ed8` | 256 texture pointers of the roadside bitmaps, 4 per object slot: index = prop description byte `+2` (slot × 4) + LOD copy (see "Animated props") |
 | `[0x63df4]` | current view object; first dword = field of view, halved and passed to `0x83c5b` |
 
 **Detail structures:** the values of the detail table (*data* `0xd284`) index 76-byte structures at `0x161d4`,
@@ -1313,6 +1313,39 @@ Not confirmed by emulation or in the game.
   plays on voice 11 every 4 ticks (`0x8053d`); `0x530b0` plays slot 97, driven by `[0xa814]`.
 - Open: the mixer's volume-to-loudness curve (assumed linear), car-to-car sounds (`0x1c769`), the wall trigger
   `0x404f0` itself (read, not emulated).
+
+## Animated props (ported in nfsse-reloaded `main.gd`, `verify/emu/prop_anim.py`)
+
+The scenery drawer `0x59490` (one placed prop per call; type 1 = 3D model through `0x66738`, the texture set at
+`0x66f14` + 0x138 × byte `+2`) picks the texture of a bitmap (type 4) at `0x595f6`..`0x59639`:
+
+    lod   = byte [0x1458c + arg] if placed prop +8 != 0, else [0x14604 + arg]   (arg = eax of the call; 0..3)
+    slot  = descr+2  (+ 4 × ((clock / descr+9) % descr+8)  if descr+0 & 4)
+    tex   = [0x61ed8 + 4 × (slot + lod)]
+
+with clock = the race clock `[0x65c94]` (60 Hz, +2 per 30 Hz tick, 0 at the race init; signed `idiv`). So the
+frames of an animated description are the next object slots after its own (description `+2` = slot × 4), `+8` is
+the frame count and `+9` the clock ticks per frame (1/60 s); the frame runs on the one global race clock, so all
+props of a description (and descriptions with equal values) are in step, it loops forward from frame 0 and
+does not depend on the distance or the prop's position. Two-sided bitmaps (type 6, `0x59657`) are never animated:
+side 1 takes `+2`, side 2 `+3`, both without the flag test (the flag bits 0 / 1 there pick the sides' corner order).
+Emulated for every animated description of all TRI files over clock 0 ... 600 with LOD 0 and 2: identical to
+`(clock // delay) % frames` (`verify/emu/prop_anim.py`, 29 descriptions). The frames themselves are in the FAM
+(FORMATS.md "Track texture families": open roads one FSH per slot, circuits one FSH with shapes `NN00`).
+
+Animated descriptions (`toolkit/nfsse/fam.py anim`; description: what, frames × ticks per frame, placed props in
+brackets; none on AL2, AL22, AL3, CL1-3, CY1-3):
+
+| Track | Animated descriptions | Unplaced |
+|---|---|---|
+| AL1 | 21 steam locomotive, flickering headlight, 3 × 15 (1) | 1 |
+| TR1 | 39 fan, 4 × 7 (2) | 12 (no frames in the FAM) |
+| TR2 | 24 / 27 red / blue pennant 3 × 9 (4 / 3), 30 EA Racing flag 3 × 9 (3), 38 fountain 4 × 2 (12) | 39 |
+| TR3 | 1 / 35 waterfall 4 × 8 / 4 × 7 (4 / 4; 10 × 70 / 80 m; the same frames, so neighbouring planes drift out of phase), 25 spray 3 × 18 (13) | |
+| TR4 | 1 neon cowgirl 4 × 15 (1), 6 / 9 blinking lights 2 × 2 / 2 × 3 (20 / 2), 12 neon wheel 5 × 4 (2), 17 light arch 2 × 10 (5), 20 "Cash Cabaret" neon 3 × 2 (2), 23 / 44 neon strips 3 × 14 (6 / 7), 26 barrier flashers 2 × 10 (6), 29 burning oil barrels 5 × 16 (98) | 21 |
+| TR5 | none placed | 12, 39 (no frames in the FAM) |
+| TR6 | 13 water, 4 × 4 (6) | |
+| TR7 | 0 foundry sparks 4 × 7 (13), 29 pouring molten metal 3 × 5 (9), 40 chevron sign with running lights 2 × 18 (25) | |
 
 ## Rejected / failed experiments
 

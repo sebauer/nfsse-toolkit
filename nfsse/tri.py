@@ -77,8 +77,14 @@ def _props(d):
         flags,typ=d[o],d[o+1]
         w,w2,h=struct.unpack_from('<3i',d,o+4)
         # type 1 = 3D model, 4 = bitmap, 6 = two-sided bitmap; width +4, height +0xc (bitmaps only)
-        descr.append({'flags':flags,'type':typ,'width':w/65536 if typ!=1 else 0.0,
-                      'height':h/65536 if typ!=1 else 0.0})
+        e={'flags':flags,'type':typ,'width':w/65536 if typ!=1 else 0.0,
+           'height':h/65536 if typ!=1 else 0.0,
+           # texture slot of the sprite (+2; +3 = the second side of a two-sided bitmap); the byte is
+           # slot * 4, its low bits pick the LOD copy at draw time (EXE 0x5961b)
+           'texture':d[o+2]>>2,'texture2':d[o+3]>>2}
+        if flags&4:   # animated (EXE 0x595f6): +8 frame count, +9 clock ticks (60 Hz) per frame
+            e['frames'],e['delay']=d[o+8],d[o+9]
+        descr.append(e)
         o+=PROP
     props=[]
     for i in range(nprops):
