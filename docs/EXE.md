@@ -847,8 +847,25 @@ car's speed by 15/128 × data `0xc270[gear]` per tick.
 
 **Gearbox.** Automatic in D (`0x3e9c4` every tick, selection `0x188a0`): up when the road rpm passes PBS
 `0x294[gear]` (Viper 5900), down when the gear below would run under 15/16 of its entry. A change opens the
-clutch for PBS `0x354` ticks (3: three ticks without drive) with the throttle cut. The automatic starts in N;
-the shift-up key (`0x48714`) selects D with one tick more. Manual changes are in the same function.
+clutch for PBS `0x354` ticks (3: three ticks without drive) with the throttle cut. Only the automatic's
+up/down shifts in D are in `0x3e9c4`; the shift keys and the manual gearbox are in the input code `0x48714`
+(see below).
+
+*Start and shift keys* (`0x50901` race start, `0x48714`, `0x40a3e..0x40a6c`, verified tick by tick in the
+emulator, `verify/emu/gearbox.py` in nfsse-reloaded). The car starts in N (gear −1, clutch open, selector
+`+0x3e9` = 2); a manual car starts in N too. `0x48714` gets 0 = none, 1 = down, 2 = up (control word bits
+`0x2000` / `0x1000`) and acts on a new press only (the previous key state is in `+0x3d5`).
+- Automatic: up goes R → N → D, down D → N (at any speed) → R. N → D engages 1st with the clutch open for
+  `shift_ticks + 1` ticks and saves the pedal in `+0x3b5`. Every tick the selector forces the gear in R (−2)
+  and N (−1) (`0x40a56`); only in D does `0x3e9c4` shift. There is no automatic reverse: reverse has to be
+  selected, the throttle then drives backwards and the brake stays the brake.
+- Manual: up opens the clutch for `shift_ticks`, down for `shift_ticks / 2`; down goes from 1st to N, then R.
+  The manual's clutch countdown runs in the input code (`0x48941`), not in the car tick.
+- During a shift the rpm code zeroes `+0x3b1` itself; the end of the shift puts back the pedal saved in
+  `+0x3b5`. Quirk: down within the 3 ticks of an automatic shift leaves the throttle cut in N until D is
+  selected again.
+- Not ported to Reloaded: shift keys are ignored while the race clock `[0x65c94]` is under 300 (start
+  countdown); cars with `+0x48a` = 4 sometimes take 3 ticks more for an up shift.
 
 **Pedals.** The input code moves the pedals at fixed rates per call. Keys (`0x48990`): throttle + PBS `0x33c`
 (25) / − `0x340` (17); brake + 1.25 × PBS `0x344` up to pedal 144, then 1.25 × `0x348` (2 per call: full
@@ -1044,6 +1061,40 @@ if positive (`0x3f6a1`) and x = the lateral demand above 8 × (curve × limit), 
 e OR x, a bitwise or of the two fixed point numbers (`0x3fb2a`). ABS (`+0x4b6`) clears it.
 
 Open: the direction of the pans (which side is 0), the horn and track parts in game, the opponent voices.
+
+## Game HUD (ported in nfsse-reloaded `hud.gd`, 640x480 branch)
+
+Pixel layout of the top bar, the tachometer and the map as the EXE draws them (patcher scaling: see Layout).
+Not compared with the running game yet except the bar's positions.
+
+- **Top bar.** Art `stat` plus labels: full redraw `0x2f2a4`; values `0x30d8c` (640x480 branch, `[0x4c308]` != 0),
+  which calls the digit painters `0x2d5dc` (clock), `0x2ddc0` (speed), `0x2dee8` (gear), `0x2df78` (miles),
+  `0x2e100` (laps), `0x2e368` (race position). Fonts: shape names in data `0xf6c84`, grey `gry0`..`gryb` →
+  `[0x656b8]`, yellow `yel0`..`yelb` → `[0x656e8]`, red `red0`..`redb` → `[0x65728]`, loaded at `0x5f574`. The
+  bar shows from clock tick 360.
+- **Digit positions** (x, y, step; each moves with a bar group, see the layout table above): yellow clock
+  (144, 5, 19), grey reference time (31, 8, 13), speed red 3 digits (262, 2, 27), gear (378, 5), miles
+  (440, 5, 19), laps (448, 5, 19, total at x 498), position (580, 5).
+- **Clock.** `[0x65c94]` runs at 60 Hz; the bar shows mm:ss.t (`0x2d3ac`, t = ticks % 60 / 6). Open roads: the
+  race clock; circuits: the time of the current lap (`0x30da8`). Grey time: circuits `[0x5c20c]` (assumed: the
+  best lap), open roads the record of the track section from the records table `[0x76ce4]`.
+- **Speed** mph = m/s × `0x23d70`/65536 (2.24, `0x2de09`); the metric switch `[0x7d140]` selects km/h.
+  **Miles left** (open roads) in tenths: segments × 3 × 16 / 1600 (`0x2dfd4`; km: / 1000), finish segment
+  `[0x5c164]`. **Laps** (circuits): lap, then the label's "/", total `[0x5c160]`.
+- **Race position** (`0x2e368`): the icon at the right end of the bar is the race position ("n/2" or "n/8",
+  label `head`), *not* a ticket or police indicator; the bar has no police item.
+- **Tachometer** (`0x31168`, outside views only; exterior HUD `0x314e4`; needle `0x5f382` / `0x311b6`): angle
+  425 + 600 × rpm / redline in 1/1024 circle (x by cos, y by sin, screen y down: 0 rpm lower left, clockwise),
+  rpm clamped to redline + 980 (PBS `0x0ac`); tip at 3/4 of the half size of `tach` from its centre (`0x5f3cf`),
+  the needle from the tip to a quarter of the way to the centre, three 1-pixel lines (+0, +x, +y), colour =
+  palette nearest to VGA (63, 0, 0) (`0x55abf`).
+- **Map** (`0x31cb4`, board `mpbd` outside the cockpit view, road lines `0x32074`): heading-up around the node of
+  the car's segment (node angle `+0x16`), 1 pixel per 8 track units (positions >> 19), every 16th node joined
+  by white lines (`[0x5d5c4]` = VGA (63, 63, 63)). The lines are centred at (+0x38, +0x45) of the map buffer
+  (origin 2, board drawn at (2, 2)); the car is the shape `pos1`; opponents, police and the off-map arrows
+  (`aro1`, `aru1`) are not ported. Where the buffer lands on screen is not traced.
+- **Open:** what the game draws in rows 416–479 below its 640×384 window in the chase views; split times and
+  the other race modes.
 
 ## Rejected / failed experiments
 
