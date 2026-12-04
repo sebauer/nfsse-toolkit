@@ -1,0 +1,7 @@
+# fsh, dash, cfm (images) and qfs (fast path)
+numpy
+Pillow
+# emu (runs EXE routines in an emulator); pinned to the version the comparisons were made with
+unicorn==2.1.4
+# optional: only le.dis() (disassembly while investigating) needs it
+capstone==5.0.9

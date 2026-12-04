@@ -1,0 +1,26 @@
+# never commit game data or files generated from it (EA data)
+*.EXE
+*.exe
+*.QFS
+*.FSH
+*.FSB
+*.FMM
+*.MMB
+*.B[0-2][0-3]
+*.FFN
+*.PBS
+*.TRI
+*.FAM
+*.CFM
+*.BNK
+*.iso
+*.ISO
+# le.py caches the EXE's fixups here
+fix.pkl
+*.pkl
+# python / os
+__pycache__/
+*.pyc
+.venv/
+venv/
+.DS_Store

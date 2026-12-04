@@ -1,0 +1,1066 @@
+# NFS.EXE internals and patch catalogue
+
+Reference for the DOS executable of *The Need for Speed Special Edition* (English/German
+release, `NFS_DOS.EXE` on the CD, dated 1996-06-19) and for every change `nfsse/exe.py` makes.
+
+## Supported input executables
+
+| SHA-256 | Source | Note |
+|---|---|---|
+| `7d2104a9eae01ca7b74807ab66334e3ce806d7a9ca3057a9f886932533c6f815` | CD `NFS_DOS.EXE` = clean install `NFS.EXE` | English and German installs use the same EXE; language comes from `NFS.CFG` |
+| `86f80829727fd311387a69c55613a3332de4a2df27a350502d9bce1d1011df6a` | an installed copy seen in the wild | differs in one byte: file 0x607e6 (code 0x341e6, video player mode set) `push 0` → `push 8`. Origin unknown. All in-game testing so far used this variant. |
+
+Both are 1,254,591 bytes. Other releases (other languages, re-releases) are untested and
+are refused by the patcher.
+
+The differing byte is the third argument of the mode-set call `0x84d74(w, h, bpp)` in the video
+player `0x341a4` (320×200). `bpp = 0` means the default, 16 bpp (`0x84df1`), so the CD EXE asks for
+320×200 hicolor; the 86f8 variant asks for 320×200×8, presumably a fix for cards without a
+320×200×16 mode. `patcher.py` sets this byte on the CD EXE before patching, so both variants
+produce byte-identical (tested) executables.
+
+## Layout
+
+- DOS stub + **LE** executable (DOS4GW). LE header at file offset `0x2c80`.
+- Object 1 (code): vaddr `0x10000`; file offset = `0x3c600 + v - 0x10000` (`le.cfo`).
+  Slack at the end of obj1: `0xba9fd..0xbb000` (0x603 bytes, zero). `analog` uses `0xbaa80..0xbae56` and raises
+  the obj1 virtual size to `0xab000` (whole last page); `0xbaa00` belongs to the disabled `extend_detail_table`.
+- Object 4 (data): vaddr `0xE0000 + raw`; file offset = `0xE9600 + v - 0xE0000` (`le.dfo`).
+  Virtual size `0x89a10`; the initial stack top equals it. Zero-initialised memory can be
+  appended above it (`exe.add_obj4_block`).
+- At runtime code is loaded at `v + 0x1E9000` (useful with the DOSBox-X debugger).
+- Compiler: Watcom C/C++32 (1995). Sound library build string: `Mar 07 1996`.
+
+### Fixups
+
+Absolute references go through LE fixup records. **Never patch bytes that are fixup targets
+or sources**: `exe.build` asserts against the fixup source set. To move a table, retarget
+its fixups with `exe.relocate_target(d, old_obj4_offset, new_obj4_offset)`. Only 32-bit
+target offsets can be retargeted; 16-bit ones (e.g. the detail table `0xd284`) cannot.
+
+## Patch catalogue (`exe.build`)
+
+Values in the left column are code vaddrs unless marked *data*.
+
+### Resolution and video mode
+
+| Site | Change |
+|---|---|
+| `0x5b9c1/0x5b9c6`, `0x2e9bc/0x2e9c1` | race mode width/height → W/H |
+| `0x5ba5a` | `75 4a` → `nop nop` (accept the new mode) |
+| *data* `0xf7d68 + 16*10` | VESA mode table: unused 1280×1024×15 entry → W×H×8, mode `0x22B` (1280 build only; 1024 uses the stock `0x105` entry) |
+| `0x58082/0x580d6`, `0x58087/0x580db`, `0x5806d`, `0x580af`, `0x56ced`, `0x56d63` | pause menu / video mode switch back to 640×480 and restore |
+| `0x1af80`, `0x1bfb4`, `0x3cf7a`, `0x3e2cc` | `je` → `nop nop`: menus/videos always switch mode |
+| `0x49bd0` | `jle` → `jl` (4 KB table bound) |
+| `0x2f9b0`, `0x2fac6`, `0x308d2` | `add reg,8` → `xor reg,8`: three tile loops that indexed a 640-wide table |
+| `0x92ed3` | memory pool request 16 MB → 48 MB (`0x3000000`) |
+
+The bank switch routine (`0x9d7f8`) honours the card's window granularity (`[0x1990c]`), so
+real VESA cards with 4 KB granularity are fine.
+
+### Screen layout (via `layout.L`)
+
+The HUD keeps its original pixel size and is spread over the wider screen using the 1024×768
+reference layout scaled to W×H. `L.SX = W/640`, `L.DXR = W-640`, `L.DY = H-480`. The cockpit
+(rows 32..479 of the 640×480 art) is scaled uniformly by `SX` and anchored at the bottom;
+`L.my(y) = CY0 + (y-32)·SX` with `CY0 = H - 448·SX` maps a 480-line cockpit y. The rows between the
+HUD bar and the cockpit (32 at 1280×960, 19 at 1024×768) are filled by `cockpit.fill_top`: a dark
+neutral band, a fade to the desaturated average colour of the cockpit's first row, a fade into
+that row. Up to v0.9 the cockpit was stretched to rows 32..H-1 instead (`L(W, H, uniform=False)`,
+vertical scale `(H-32)/448`, about 3.6 % taller than wide at 1280×960).
+
+| Site | Meaning |
+|---|---|
+| `0x2d913…0x2da3e` | acceleration display (F8) groups, `+k*DXR/4` |
+| `0x2dd47`, `0x2dd99` | start-light step `×SX` |
+| `0x2f8ef`, `0x2f90b`, `0x2f905`, `0x31619`, `0x31bc5`, `0x300e6`, `0x2fa19`, `0x3160e`, `0x31bbb`, `0x300dc` | map and gear strip anchored bottom-right |
+| `0x2fdd9…0x2fdf8` | cockpit digital speedometer |
+| `0x2d345`, `0x2d37a` | cockpit bottom strip / exterior frame height |
+| `0x30ea3…0x30fa7` | HUD bar value positions (group deltas) |
+| `0x3194b/0x31967`, `0x31950/0x3196c` | HUD clear rectangle |
+| `0x5e505…0x5ff07`, `0x7f483…` | replay bar: 1×, bottom anchored; `0x5fd11` forces the full redraw path |
+| `0x67018`, `0x67044`, `0x66ba9…0x66bff` | opponent markers above cars `×SX` |
+| *data* `0xe8868`, `0xe88e0` | view records (viewport/buffer rectangles) |
+| *data* `0xe8c80`, `0xe8cb4` | view configs |
+| *data* `0xe8edc + 12*i` | per-car cockpit render heights → `L.my` |
+| (none) | rear-view mirror: its viewport comes from the cockpit's `dash` point list, not from the EXE; see `docs/FORMATS.md` (cockpit archives) |
+| `0x4b0ec…0x4b1fa` | cockpit horizon quad x-guard ±1280 → ±2W (otherwise black/smeared area on the right) |
+
+### Above 768 lines (1280×960 build)
+
+- Column table `0x4df40` (one entry per screen column, room for 1024) is moved to a new
+  obj4 block behind an enlarged stack (`grow_obj4_and_move_column_table`).
+- Three polygon fillers (`0x90b30`, `0x91360`, `0xb5b50`) keep six per-scanline arrays of 768
+  dwords on the stack (`esp + k*0xc00`). `stackfix.SITES` lists all 459 displacement fields;
+  `stackfix.remap` rewrites them for 1024 rows. The table was generated with capstone
+  (`stackfix.regen`) and is checked against the original bytes at patch time.
+- Edge-table builders `0xa7814/0xa7964/0xa797a/0xa7a24`: `cmp ebx,0x300` → rows.
+- Resolutions above 1024 lines would need these limits raised further.
+
+### Asset names
+
+Patched one letter so new files sit next to the originals:
+
+| Site (*data*) | Original → new |
+|---|---|
+| `0xe0d75, 0xe0dd9, 0xe0e43…0xe0eb9` | cockpit `DH` → `D<tag>`, tickets/warnings `..H` → `..<tag>` |
+| `0xe3651, 0xe3669, 0xe36ab` | `maskhi` → `maskh<tag>` (HUD FSH, blit lists) |
+| `0xe368b` | `MASKHI.mmb` → `MASKH<tag>.mmb` |
+| `0xe2974`, `0xe4454` | `title.qfs` → `titlee.qfs` (title screen with credit line) |
+
+Tags: `J` = 1024×768, `K` = 1280×960.
+
+### Optional: keyboard steering (`steer`)
+
+`0x483e4` builds the digital steering angle towards ±0x1b0000. The step is the car's PBS value
+at `+0x300` (4 for every car) × a speed factor. `steer=2` replaces the three loads
+(`0x4840b`, `0x4841d`, `0x48425`) with `mov edi, 4*steer`. 2× was chosen in testing; 3×/4× scrub
+too much speed in corners.
+
+### Optional: joystick steering resolution (`analog`)
+
+The joystick reader `0x4e0b8` scales raw X to a step of −32..31 (`(range+1)/35` raw counts per step, 3 steps
+dead zone), `0x48bec` packs it into the 6 steering bits of the 16-bit control word (all 16 bits are used), and
+`0x4853c` maps the step to an angle through the table `0xec538` (0.2–1.5° per step). The rate limiter takes most
+steps in one physics step, which is the visible and noticeable jump. `analog=True` (patcher default `--analog fine`)
+carries the position inside the step next to the control word and interpolates between neighbouring table values:
+4096 positions per step, monotone, same dead zone, full lock at the same raw value, never more than one step away
+from the original stair (stretched by 31/30 resp. 32/31 so both ends stay continuous). Only for the local player
+with steering device 1 (joystick) on a single machine; keyboard (`0x483e4`), mouse, network and two-human games are
+unchanged. Details, entry format and all patch sites: docstring of `exe.analog_steering`.
+
+- Producer: `0x4e174`/`0x4e1a4` keep the product before the shift, `0x48c10` wraps the reader call, `0x49035`
+  stores the entry in a 64-entry ring parallel to the control word ring (same index).
+- Consumer: `0x494d0` clears the current entry, `0x49554` takes the ring entry with the word, `0x48544` jumps to the
+  interpolation (back at `0x4856e`, rate limiter unchanged). Init: `0x47c6d`, `0x6388e`.
+- Replays: with one human, player 1's control word streams (`0x1c20`, `0x5460` in the buffer `[0xf6b98]`) and key
+  frames are unused. The recorder (`0x5da42`, `0x5dab1`) stores the 16-bit packed value there and the magic
+  `NFSEANA1` at buffer+`0x8ac0`; the reader (`0x5dc7d`) uses it only with that magic and one human. The magic is
+  cleared at allocation (`0x5dde4`). File size unchanged. Old replays, keyboard/mouse recordings and two-human
+  replays play exactly as before; a joystick replay from an `analog` EXE plays back slightly differently (up to
+  about 3°) in an EXE without it.
+- Verified byte-for-byte and in Unicorn emulation (relocated); tested in game (live, replay, keyboard).
+
+### Optional: car level of detail (`lod`)
+
+`0x66d08` compares the car's view depth `[car+0x399]` with `0x1900` (ahead → low-poly),
+`0xa00` (behind → low-poly), `0x2100` (behind → cull). Immediates at `0x66d5e`, `0x66d6a`,
+`0x66d82` are multiplied by `lod` (release: 2).
+
+### Optional: car visibility (`segs`, `cardepth`)
+
+Cars ahead are only processed within 35 track segments (`cmp …,0x23` at `0x6839f`) and a
+flag table `0x6e5d0[35]` that is directly followed by another table. `car_draw_segments` moves
+the table to a new 0x80-byte block (fixups at `0x678ab`, `0x67916`, `0x6792a`, `0x683a1`), raises
+the limit (release: 80) and replaces the global depth cull `0x5a00` (`0x66d26`; release:
+`0x7fff0000` = off). Behind stays at 11 segments (`0x6e5c5`). The rear-view mirror is unchanged.
+
+### Optional: track draw distance and detail (`draw`, `near`, `detail`)
+
+- Draw distance `[0x56618]`: originally 28 blocks, release 44. It is set at track load
+  (immediate at `0x4f04e`) and **again at race start** (`0x5bbd3`) from the setting `[0x4d9d5]`:
+  0 → 28 (immediate at `0x5bbe9`), 1 → 18, 2 → 13, via the pending value `[0x16b48]`. The F key
+  (`0x480f2`) cycles the setting and sets 28/14/9 through `0x5b19c`, as does `0x633d2` (function
+  `0x63304`). The options menu and the saved configuration use the same three-valued setting. In the
+  patch the stages are 44 / 28 / 14 (key, `0x633d2`) and 44 / 28 / 18 (race start): immediates `0x48121`,
+  `0x4812d`, `0x48139`, `0x633e2`, `0x633f8`, `0x63412`, `0x5bbe9`, `0x5bbfa`, `0x5bc0b`. In v0.9
+  `draw=32` only patched the track-load site and therefore had no effect.
+  See "Draw distance above 28" below.
+- Textured near zone: `cmp`/`mov` at `0x5a502`/`0x5a506` (4 blocks; release: 12).
+- Detail table *data* `0xd284`: 8 track types × 32 dwords, original pattern hi×3, med, lo…;
+  entries 28..31 are 0 (see "Draw distance above 28"). Walls and roadside objects only exist in the
+  hi/med variants. `detail=6` → 5 hi + 1 med. Readers at `0x4f73f`, `0x4f851` (`shl 7`).
+- Track vertex buffers `0x57434` (12 B), `0x58c58` (12 B), `0x5a47c` (8 B), 515 entries each, no
+  overflow checks → moved to a new block with 4× capacity (`grow_track_vertex_buffers`).
+- Scenery object window cap `0xb4` (180) at `0x597ee` → 440. Above the cap the engine drops
+  *all* objects. The object vertex arrays hold 900 vertices; emulation counts about 4 per object, so
+  roughly 225 objects (not 450 as assumed when 440 was chosen). See the maxima below.
+- An FPS-based adjustment (`0x5b0cc`, `0x5b17c`) exists, but its flag `[0x622dc]` is only ever cleared
+  (single caller of `0x5b128`). `0x5b19c`, inside it, is also the entry used by the F key; limits 8..28.
+
+### Optional: traffic window (`traffic`)
+
+`0x77f98`, per player segment s: spawn at `s + front + rand(0..10)` (front imm8 `0x77fb9`, 43),
+inner rear `s - 12` (`0x77fbc`), outer front `+11` (`0x7808b`), outer rear `-8` (`0x7809f`).
+Release: front 50, inner rear 6, outer rear 13 → recycled 19 behind. The police car is placed
+at s−12/s−18, so the rear limit must stay ≥ 19. Originally six traffic cars (`0x36dd9`, imm of `mov ecx,6`), only on
+open-road tracks (`[0x4da12] ≤ 2`). Of the six, four are on the road at a time. Release:
+`traffic_cars=7`, `traffic_active=7`, see "Car slots".
+
+### Car slots
+
+Read from the code (86f8) and checked with the Unicorn harness where noted. `traffic_cars=7`, `traffic_active=7`
+are release options of the extended view and tested in game: noticeably more traffic (impression, not counted), new
+replays work, loading an old replay crashes. Network games are untested. Addresses are *data* unless marked otherwise. Cars in an open-road race against one opponent: player (0),
+opponent (1), police (always 2, pointer `0x5c254`), traffic from 3 on. Counts: `[0x4da30]` humans, `[0x4da2c]`
+racers, `[0x4da34]` police, `[0x4da3c]` traffic, `[0x4da38]` total = racers + police + traffic (computed at code
+`0x496f7` / `0x499a8` through a pointer to the race description `0x4da0c`, 0x348 bytes, which is also what a network
+game sends and a replay file stores). The loops over the cars use the total, not a constant. Cars themselves are
+heap blocks of 0x79a bytes (`0x513b1`); the car number is at `+0x516` and `+0x47d`.
+
+**How many traffic cars are on the road.** Six slots exist (`0x36dd9`), but `[0x7d2f0]` = 4 limits how many are
+active: a car that leaves the traffic window gets state 6 (`+0x512`), a random delay and `[0x7d480]` (cars waiting)
+is incremented (code `0x7cef5`); when the delay ends it only returns if `traffic - [0x7d2f0] < [0x7d480]` (code
+`0x7e1ad`), so once two cars are waiting, two of the six stay parked and four drive. The 4 is the default written by `0x63f50` (immediate at
+code `0x63fb1`, `mov [eax+0x34],4`; the struct is `0x7d2bc`). The parser for a `traffic.cfg` (code `0x7e20c`) that
+would overwrite it is never called and the file does not exist.
+
+**The engine is laid out for 10 cars**, one more than it uses: per-car palette ranges `0x16ea0` / `0x16ec8` /
+`0x16ef0` (10 entries; car 9 = colours `0x90..0x97`), shape pointers `0x693a4` (10), the tables copied by code
+`0x80ab0` / `0x80ad4` (10), `0x17798` (11), and a replay key frame has room for 2 x 10 list entries. Everything
+else that is indexed by car number or list position has 9 slots:
+
+| Table | Slots | Fixups | Behind it | `traffic_cars=7` |
+|---|---|---|---|---|
+| `0x5c224` drawn cars (count `[0x5c220]`) | 9 | 3 | `0x5c248`, a car pointer | moved, 16 slots |
+| `0x5c24c` car pointers | 9 | 193, plus `0x5c250`..`0x5c268` addressed one by one | `0x5c270`, pointer to car 1 | grows in place over `0x5c270` |
+| `0x5c270` pointer to car 1; also rank - 4 (code `0x51ea2`, `0x5d3af`) | | 6 | | moved, stays 4 bytes below the rank list |
+| `0x5c274` rank (with `0x5c26c` = rank - 8, `0x5c278`, word `0x5c290`) | 9 | 13 | `0x5c298` | moved, 16 slots |
+| `0x5c298` order (with `0x5c294` = order - 4, `0x5c29c`) | 9 | 20 | `0x5c2bc`, unrelated | moved, 16 slots |
+| `0x4dce4` car models (inside the race description) | 9 | 14 | `0x4dd08` "police present", 14 fixups | `0x4dd08` moved, list grows in place |
+| `0x6e5bc` bytes, palette entry per car | 9 | 10 | `0x6e5c5`, flags cleared every frame | moved |
+| `0x4bd33` bytes, position per car (code `0x2e440`) | 9 | 2 | `0x4bd3c` | moved |
+| records of 0x1d2 bytes from `0x6ea80` (times, position at `+0x1ca`); `0x6ea74`..`0x6ea7c` in front are variables *and* biased bases | 9 | 99 in `0x6ea74`..`0x6fadf`, 22 targets | `0x6fae2` (the fixup to `0x6fae0` is `word 0x6fae2` read as a dword) | moved as one range, 10 records |
+| replay key frame (162 bytes, 20 from `0x63eec`): order at +0, rank at +0x24, next field at +0x50 | 9 + 9 | `0x63f10` reader, `0x63f0c` writer (base - 4) | | rank at +0x28 |
+| replay key frame, cars that are not human: 8 x 0x172 bytes per key frame (stride `0xb90`, code `0x5d07c`, `0x5d28a`), 16 key frames, buffer `[0x16b98]` 0x15e00 bytes (code `0x5ddcb`, saved/loaded at `0x5c443` / `0x5c562`) | 8 | none | end of the heap block | stride `0xd02`, buffer 0x17520 |
+| stack of code `0x7a040` (traffic AI): lane masks, one per list position, at `[esp]`, 8 lane counters at `[esp+0x24]`; the masks are read by `0x78c88` | 9 | none | the counters | frame 0x9c -> 0xc4, masks at `[esp+0x9c]` |
+| `0x7d490` AI data pointers (cleared for every car at code `0x7dec5`) | 9 | 9, base - 4 mixed with the variable `0x7d48c` | `0x7d4b4`, written once before that loop and never read | left alone: the tenth zero lands on `0x7d4b4` |
+| `0x693a4`, `0x16ea0`, `0x16ec8`, `0x16ef0`, `0x17798`, tables in `0x80ab0` / `0x80ad4` | 10 or 11 | | | fit |
+
+Only indexed by racers or humans (at most 8), so not affected: participants `0x4da48 + 0x4b*i`, `0x4dca0`, `0x4dcc0`,
+`0x5c194` (9, constant loop), `0x4d950`, the dots of the track map `0x5d5e8`, result records `0x7cb68 + 0x95*i`,
+the replay data of human cars. Traffic cars read past some of them (`0x4da53 + 0x4b*i` at code `0x51290`), which
+they already do today; nothing is written there.
+
+`exe.more_traffic` (build option `traffic_cars`, 6 = off, 7 = maximum) makes the changes in the last column and sets
+the count at `0x36dd9`. All moves are fixup retargets (169 fixups, 36 targets) into two new obj4 blocks; code
+changes: `0x36dd9`, `0x5c444`, `0x5c563`, `0x5d07e`, `0x5d28c`, `0x5ddcc`, `0x7a048`, `0x7aeab` (immediates),
+`0x7a0bb`..`0x7a0d5` (the loop offset `edx` starts at 0x9c instead of 0) and `0x7abda`..`0x7abf4` (argument set-up
+for `0x78c88`, rewritten shorter with the mask pointer `esp+0x9c`). `traffic_active` (4 = off) patches `0x63fb1`
+and works without `traffic_cars` too: `traffic_active=6` alone is a one-byte change.
+
+Emulated with the built EXE and 10 cars: list sort `0x518c0`, key frame snapshot and restore (frames 0, 15, 19),
+the position loop `0x2e40e`, model selection `0x653a4` (7 different traffic models out of 12), the per-car replay
+record `0x5d0e4` (last byte written = buffer size), the first loop of `0x7a040` (masks and counters separate, saved
+registers intact). No fixup is left that points into a vacated range.
+
+Known consequences and open points:
+
+- Replay files and network games are not compatible between an EXE with `traffic_cars=7` and any other: the key
+  frame layout, the replay buffer size and the car count differ. Loading an old replay crashes (tested). Network games are
+  untested. "Police present" (`0x4dd08`) is no longer part of
+  the race description, so a replay loaded from a file takes it from the last race of the session.
+- Not analysed in the code beyond the tables above: limits inside the renderer (polygons, sprites, shadows for one more car),
+  per-car sound, memory for the tenth car model, the palette range `0x90..0x97` on every track.
+- Car 9 is released by the start logic a little later than car 8 (code `0x7e19d`: leading racer past segment
+  `16*n + 15`).
+
+### Track rendering internals
+
+Read from the code unless marked otherwise. A block is 4 track segments. Addresses in brackets are *data*.
+
+**Per frame** (around `0x5bd00`..`0x5bf31`):
+
+| Step | Function |
+|---|---|
+| apply a pending draw distance (`[0x16b48]`, -1 = none) and invalidate the block list | `0x5bcf5`, `0x5004c` (sets `[0x56610]` and `[0x56614]` to -1) |
+| load blocks around the car; requeue if the car's block changed or the list is invalid | `0x50070` (calls `0x4ee30`, then `0x4ffbc`) |
+| queue `draw + 1` blocks: `draw - 1` with 4 rows, one more with 4 rows, one with a single row | `0x4ffbc` → `0x4f7d4` per block |
+| transform the queued vertices; copy them to `0x62578` and clamp the near ones | `0x59a74` (copy at `0x59b76`) |
+| draw: far, flat blocks from the back to the near zone, then the textured near zone | `0x5a4f0`, far part `0x59d3c` |
+
+The detail index of a block is its distance from the car, so `0x4f7d4` also reads entry `draw` of the
+detail table (index 28 at the stock distance).
+
+**Data:**
+
+| Address | Content |
+|---|---|
+| `[0x57430]` | segment table, 36 bytes per segment = the node table of the TRI file, unchanged (FORMATS.md "TRI track files"); byte +7 of a block's first segment = track type (row of the detail table) |
+| `[0x5bb88]`, `[0x5bb90]` | masks for segment and block numbers |
+| `[0x565e8]` | decoded block ring: 64 slots of 540 bytes = 12-byte header + 4 rows of 11 vertices of 12 bytes; slot = block mod 64 |
+| `[0x565ec]`, `[0x565f8]`, `[0x565f4]` | streaming state; blocks ahead (30); that + 5 |
+| `0x56604`, `0x56608` | pointers to the packed track data and its block table (per-block offsets from +0x2c; loader at `0x4edbe`) |
+| `[0x5bb74]` / `[0x5bb78]` | write index / total of the queued track vertices |
+| `0x56620` | 6 bytes per block: detail value u8 (+0), first vertex u16 (+2), vertex count u16 (+4); written at `0x4fe94` |
+| `[0x565c4]`, `[0x565c0]` | scenery object vertex and object counters (buffers `0x4f540`/`0x51f70`/`0x549a0`) |
+| `0x60cd8` | texture pointers, indexed by the ids in the block headers (header use: from emulation) |
+| `0x61ed8` | 256 pointers, read only (looks like a per-vertex buffer, but is not) |
+| `[0x63df4]` | current view object; first dword = field of view, halved and passed to `0x83c5b` |
+
+**Detail structures:** the values of the detail table (*data* `0xd284`) index 76-byte structures at `0x161d4`,
+three per track type: hi/med/lo = 5/6/7 (type 0), 13/14/15 (1), 8/9/10 (2), 0/1/2 (3 and 6), 4/11/12 (4 and 5),
+16/17/18 (7). They start with one list of vertex indices per row, each ended by `0xff`. Low detail has 11 vertices
+per block, high detail 36 (types 4, 5 and 7: 44).
+
+Track vertices per frame, counted from these lists (515 fit into the original buffers):
+
+| Stock, 28 blocks | `detail=6`, 28 blocks | `detail=6`, 32 blocks, entries 28..31 = 0 |
+|---|---|---|
+| 403..427 | 453..493 | 597..637 |
+
+### Draw distance above 28 (`draw` > 28, `exe.far_track`)
+
+Why raising `[0x56618]` alone fails (static reading, confirmed with the Unicorn harness on the real track files):
+
+1. **Streaming window.** Track blocks are decoded into a ring of 64 slots (`[0x565e8]`, 540 bytes each) by
+   `0x4ee30`; `[0x565f8]` = 30 (immediate at `0x4f0f5`) blocks ahead of the car and `[0x565f4]` = that + 5 behind
+   are kept loaded, i.e. blocks car-5..car+29. `0x4ffbc` queues blocks car..car+draw, so from `draw` = 30 on the
+   farthest blocks are stale ring slots: uninitialised memory at race start (bad texture ids in the block header
+   -> `convertshapedepth`), later the block 64 before (stretched polygons).
+2. **11 vertices per far block.** `0x5a52e` (and `0x5a0b7`) compute the first vertex of the textured near zone as
+   `total - 11 - (draw - near) * 11`. Detail entries 28..31 are 0 = structure 0, the 36-vertex high-detail
+   variant of types 3/6; at `draw` = 29 block 28 gets it and the near zone reads 25 vertices too far (broken
+   polygons close to the camera). At 28 only its first row (11 vertices in every structure) is used.
+3. **View vertex copy** `0x62578`: 515 entries, followed by the camera globals; more vertices overwrite them
+   (divide by zero at `0x83cdb`).
+4. **Other setters.** The F key (`0x48120`) and a second routine (`0x633e1`, in function `0x63304`) set the
+   distance for setting 0 through `0x5b19c` with their own immediate 28. Earlier test builds did not patch them;
+   "clean after the first pause menu" most likely meant: back at 28 (which of the two runs after the pause menu
+   was not traced).
+5. Texture level by block distance: table `0x14708` has 32 entries (readers `0x59d76`, `0x5a068`).
+
+Symptoms seen in the game while the causes were unknown (Coastal 1, 1280×960), useful for recognising them:
+
+| Build | Result | Matches |
+|---|---|---|
+| 29 blocks | starts, huge stretched terrain near the camera until the first pause menu | 2, 4 |
+| 30 and 32 blocks | divide by zero at `0x83cdb` (view object overwritten, field of view 0) | 3 |
+| 32, entries 28..31 = own low detail | `convertshapedepth - SOURCE SHAPE TYPE UNRECOGNIZED ($20)` | 1 |
+| 29, only `0x62578` moved | same as 29 | 2, 4 |
+| 32 (both variants), only `0x62578` moved | runs, sometimes broken polygons or `convertshapedepth` ($00, $30) at race start | 1, 2 |
+
+The matches are conclusions from the analysis, the individual crashes were not traced in a debugger.
+
+`far_track(d, draw)` therefore patches: all distance immediates (`0x4f04e`, `0x5bbe9`, `0x48121`, `0x633e2`,
+limits `0x5b0d9/dd`, `0x5b19e/1a6`, `0x5b1bd/1c5`); the window `0x4f0f5` = `draw + 2`; the detail reader
+`0x4f83e..0x4f855` rewritten in place so that the distance index is clamped to 27 (own-type low detail; no
+fixup byte touched); the two texture-level readers (`0x59d67`, `0x5a055`) clamped to index 31; `0x62578` moved
+to a new block (4 fixups); the block loader `0x4edf2` returns 0 for a block without the `TRKD` tag instead of
+waiting for a key (past the end of an open road).
+
+Limits, `DRAW_MAX` = 44:
+
+- Scenery-object vertex buffers `0x4f540`/`0x51f70`/`0x549a0` hold 900 entries. Maximum over all 17 tracks and
+  every car block: 651 at 32 blocks, 795 at 40, 847 at 44, 919 at 48.
+- Open roads: the race length is `blocks*4 - 181` segments (`0x63959`), the finish line is 45 blocks before the
+  end of the data. With the car at block b the queue needs blocks up to b + draw; behind the finish line the
+  farthest blocks do not exist (stale slots are drawn). Stock has 15 blocks of margin there, 44 has none.
+- Ring: 64 slots >= 5 + draw + 2. Block offset table: 600 entries (longest track 578 blocks).
+
+Emulated (scratch scripts, not in the repo): the game's own streaming + queueing over every car block of every
+track with the built EXEs (no stale slot inside the track, 11 vertices for every block >= 12, counts above) and
+its polygon emission `0x5a4f0` with stubbed draw calls: 10 flat polygons per block for every distance 12..draw-1,
+texture level 3 from distance 21 on. Nothing in `0x59d3c` limits the distance; the projection `0x94c80`
+normalises z. Tested in game with 44 blocks and the stages 44/28/medium.
+
+### Polygon drawing path (GPU research, shelved)
+
+Static reading only, nothing patched or run. Written down for a possible Glide (3dfx) back end.
+
+All 3D drawing ends in a small set of polygon routines of EA's shape library (`0x8fad0`..`0x91c68`). They take an
+FSH shape (type `0x7b`; shapes of type `0x45` are relabelled to `0x7b` for the call and back again) and a vertex list.
+They are called from two places only:
+
+| Caller | Route |
+|---|---|
+| Track | four function pointers `[0x4c0d8]`, `[0x4c0dc]`, `[0x4c0e0]`, `[0x4c0e4]`, called from `0x593fc`, `0x596f5`, `0x59772`, `0x352cc`, `0x5964c`, `0x59f3d`, `0x5a41a`. Filled with `0x35090`, `0x34ed8`, `0x34f1c`, `0x350d4` at `0x58bca`, `0x58c17`, `0x58dab` (three setters, probably detail or texture modes, not traced). The wrappers at `0x34e00`..`0x35118` choose the library routine. |
+| 3D objects (cars, scenery objects) | `0x98482` dispatches per polygon through the table `[0x465d8]` (15 entries, `0xaaae7`..`0xab76b`), index = bits 3..6 of the polygon flags; flags `0x1000`/`0x2000` select a second group from `[0x465f0]` |
+
+`0x91cee` is a clip/visibility test on the screen-space vertices before the draw (`0x593b8`). There is no z-buffer: the order of the calls is the painter's order (far track blocks from the back, then the near zone), so a back end that draws in call order keeps the visibility.
+
+A Glide back end would replace these routines (about 20 entry points) with triangle submission, upload the FSH
+shapes as 8-bit paletted textures, and draw HUD, cockpit and menus through the linear frame buffer.
+
+Shelved, because the target hardware does not help (state of 2026-11): DOSBox-X (`voodoo_card`) and DOSBox Staging
+emulate a Voodoo 1. No documented option renders Glide above the resolution the game requests, and OpenGL mode in
+DOSBox-X is reported to stay at 640×480. Higher resolutions would need DOSBox-X Glide passthrough (`glide=true`) and a
+Glide wrapper on the host: dgVoodoo or nGlide on Windows, OpenGlide compiled by hand on macOS (SDL1 build only). Glide
+itself is under the 3DFX GLIDE Source Code General Public License; shipping `GLIDE2X.OVL` was not checked.
+
+## Horizon (research, nothing patched beyond the x-guard)
+
+Read from the code, not compared with the running game. `0x4a9d0` draws the horizon of a view
+(caller `0x5bf00`); the picture is the shape `horz` of the track's FAM (docs/FORMATS.md). Its values
+come from a per-track table of 0x84 bytes (33 dwords) at *data* `0xec5dc`, picked by the track name at
+`0x4a251` (cl1, cl2, cl3, al1, al2, al3, cy1, cy2, cy3, tr1 ... tr7); `0x49dc0` can read the same
+values from a text file instead (development leftover).
+
+| Table offset | Use |
+|---|---|
+| `+0x38` | 1 = 3D ring (`0x4ace8`), 0 = scrolling picture (`0x4a8b4`). 1 for tr1 ... tr7, 0 for the open roads |
+| `+0x3c`, `+0x40` | vertical values of the ring (−20 ... −100 and 112, in 480-line units: scaled by 200/480 in low resolution, `0x4a592`) |
+| `+0x80` | mirror flag `[0x4efc4]`: 1 for tr3, tr5, tr7 |
+
+**Open roads (scrolling picture, `0x4a8b4`).**
+
+- Horizontally the picture is a cylinder panorama. Scroll position = view heading `[view + 0x44]`
+  (2^24 = full turn) × `0x50000` >> 32, modulo the image width (`0x4a8f0`): **1280 px per full turn, so
+  640 px cover 180° and the picture is seen twice around.** Heading 0 looks along +z of the TRI and
+  grows towards +x (sine table `0x18448`, same sense as the node orientation), and the scroll position
+  is the image x in the middle of the screen: the column table `[0x4df40]` built at `0x49a78` is
+  antisymmetric about the screen centre, entry k = atan(k / f) scaled so that the screen edge is
+  fov × 1280/360 / 2 px away (f = half width / tan(fov / 2), fov = first dword of the view object in
+  degrees; caller `0x141da`).
+- Vertically there is no projection: the rows are drawn flat, scaled by `[0x4efbc]` = view record
+  `+4` × width / 320 (`0x14191`; 2.0 at 640×480, 0.85 at 320×200). The row given by the shape's y
+  centre (header `+0x0a`) is put on the screen line of the projected horizon (a far point straight
+  ahead, `0x4a9fc` ... `0x4aad4`).
+- Above the picture the view is filled with the colour of the picture's first pixel (`0x4a94a`), below
+  it with the colour of its last pixel (`0x4a9a2`).
+- View objects (initial values, *data*): `0xe8de8` fov 85, `0xe8e08` fov 96, `0xe8e28` fov 70. The camera
+  mode picks one (see "Camera"): the cockpit uses 85, the chase views 96, `0xe8e28` is the rear-view mirror.
+  No code writes the fov directly (static search of the fixups); a run-time change is not ruled out.
+
+**Circuits (ring, `0x4a64c` builds, `0x4ace8` draws).** 32 points on a circle (16 sectors of 22.5°,
+stored twice) around the camera; 7 sectors are drawn, starting from the heading. Each sector shows
+1/8 of the image width, so one image width again covers 180°, whatever its pixel width. With the
+mirror flag every second half circle uses the mirrored texture coordinates (`0x4b20e`). The
+vertical extent of the ring is not worked out.
+
+## Camera (research, nothing patched)
+
+Read from the code (static, not compared in the game or the emulator). Ported to nfsse-reloaded's `main.gd`.
+
+**Camera struct** (player 0 at *data* `0x49ecc`, the current one in `[0x63df4]`): `+0` mode, `+4` next
+mode, `+0x0c` easing counter, `+0x1c` position, `+0x28` pointer to the followed position (the car), `+0x2c`
+offset turned into the world, `+0x38` the camera's own track segment, `+0x40`/`+0x4c` angles (pitch, heading,
+roll; 2^24 per turn), `+0x58` pointer to the car's angles (car `+0x0c`), `+0x6c` current offset, `+0x78`
+camera heading, `+0x7c` offset step, `+0x88` view object, `+0x8c` mirror view object (`0xe8e28`), `+0x90` car.
+
+**Mode table** at *data* `0xe80f0`, 0x58 bytes per mode (set by `0x14b00`, F-key cycling `0x1494c`;
+`0x482b0` is a developer key handler that moves the offsets of the current mode):
+
+| Offset | Meaning |
+|---|---|
+| `+0x00` | view object index: `0xe8de8 + 32 × i` (0 = fov 85, 1 = fov 96) |
+| `+0x04` | offset x, y, z in metres in the car's frame (y up, z forward; x right assumed from the cockpit's −0.4 for the driver's seat) |
+| `+0x14` | look-ahead distance for the look-at modes (20 or 12 m) |
+| `+0x18` | behaviour type: 0 cockpit, 1/2 road-following with a sideways shift, 3 rigid chase, 4 road heading |
+| `+0x1c`, `+0x20`, `+0x24` | next mode for the view key (other car / not racing / own car in a race) |
+| `+0x2c` | easing shift (offset and heading move by 1/2^n of the gap per update) |
+| `+0x38`, `+0x3c` | copied to camera `+0x68` and `+0x0c` (transition length in updates) |
+| `+0x40` | mode to switch to after the transition (−1 = none) |
+| `+0x48`, `+0x54` | start offset and its flag for the transition modes |
+
+| Mode | View | Offset (x, y, z) m | Type | fov |
+|---|---|---|---|---|
+| 0 | cockpit | −0.4, 0.9 (per car: PBS `0x36c`), 0 | 0 | 85 |
+| 1 | in the car, centre | 0, 0.9, 0 | 0 | 96 |
+| 2 | chase, close | 0, 1.7, −4.0 | 3, shift 3 | 96 |
+| 3 | chase, far | 0, 2.8, −6.2 | 3, shift 3 | 96 |
+| 4 ... 7, 9, 12, 13 | road cameras (other cars, replay) | e.g. 0, 4.0, −16 | 1 / 4 | 96 |
+| 8, 10, 11 | transitions back into the cockpit (90 / 40 updates) | | | 96 |
+
+With the own car in a race the view key follows `+0x24`: 0, 1, 2, 3, then 10 (a 40-update move back to the
+driver's seat) and 0. Which of these the manual calls "chase" is not checked.
+
+**Update `0x136b0`** (called from the frame routine `0x5bc40` under the flags `[0x65c8c]`/`[0x63e1c]`, and
+at a mode change; whether once per physics tick or per drawn frame is not traced). For modes 2 and 3:
+
+- Camera heading `+0x78` += (car heading − camera heading, wrapped) >> 3 (`0x13cc3`); the offset `+0x6c`
+  moves towards the table offset by the same shift (`0x13630`, only visible after a mode change).
+- `0x13544` turns the offset by the car's pitch and roll and the camera heading (matrices `0x58500`,
+  `0x585b8`, `0x5855c`). Position = car position + turned offset (`0x13805`).
+- Slope term (`0x13dbe`): the slope of the car's node and the next one, weighted by the car's progress in the
+  segment (car `+0x39d`, out of 0x600), × 1.5, halved when positive (uphill); y += sin(that) × z offset / 2:
+  the camera rises behind the car downhill and drops uphill.
+- Under a flag of the car's view (`+0x88` → `+0x512` = 4) the camera is kept at most 6 m above the ground
+  (`0x13e9a`); not ported.
+- Walls (`0x13eb7` ... `0x14067`): the camera tracks its own segment (`0x4f534`; it jumps to the car's
+  segment if more than 16 apart) and its offset across the road is clamped to the barrier distances of that
+  node (node `+2`, `+3`).
+- Angles (`0x1406a`): heading = camera heading, pitch = 1.25 × car pitch, roll = car roll. There is no
+  look-at point in these modes: on a level road the horizon is on the projection centre, row 224 of 480
+  (see "Projection").
+
+The look-at modes (types 1, 2, 4) aim at a point `+0x14` metres ahead of the car along the road direction,
+taken over ±12 segments (`0x13968`), and shift the camera sideways against the car's offset from the road
+centre (× 1.5 for type 1, × 0.5 for type 2). Not ported.
+
+**Projection.** `0x14154` sets the view: `0x83c5b(fov/2, fov/2, width, height)` with the screen rectangle of
+the view (`0xe85c0 + 0x2a8 × resolution + 40 × index`; 640×480 for the full view). It computes
+fx = width/2 / tan(fov/2) and fy = height/2 / tan(fov/2), but the polygon paths (`0x83b5c`, the loop at `0x94d1a`,
+`0xaa5f7`) use the reciprocal table of fx (`0x83af4`) for x and y; fy is used only by `0x83d4f`. So the fov
+is horizontal across the 640 px width with square pixels: 96° horizontally = 79.6° vertically at 4:3.
+The half-width view (`index 1`, 320×480 drawn ×2) gives the same angles.
+
+**Projection centre** [s; the cockpit value matches a screenshot of the game, c]. `0x14284`/`0x1486c` call
+`0x83c18(x + x2, y + y2)` and `0x83c5b(fov/2, fov/2, w, h)` with the view record (40 bytes: `+0` index, `+4`
+scale, `+8` x, `+0xc` y, `+0x10` w, `+0x14` h, `+0x18` x2, `+0x1c` y2, `+0x20`/`+0x24` w/h of the drawn area);
+the centre is `[0x17a28]` = x + x2 + w/2, `[0x17a2c]` = y + y2 + h/2 (read by `0x83bec`/`0x83c06`: screen y =
+centre − y·f/z). The main pass (`0x1486c` with edx = 0) adds `[0x49ec0]`/`[0x49ec4]` (written only by
+`0x14860`, no caller found: 0). The view object's config index (`+0xc`) picks the record through the view
+configs (*data* `0xe8b10 + 0x16c × resolution + 0x34 × config`: `+0` ?, `+4` record indices by detail, `+0x14`
+screen rectangle, `+0x24` drawn rectangle). At 640×480 (records *data* `0xe8868`, configs `0xe8c7c`):
+
+| View object | Config | Record | Rectangle | Centre (x, y) |
+|---|---|---|---|---|
+| `0xe8de8` fov 85 (cockpit) | 0 | 0 | 640×480 at 0, 0 + y from the PBS; drawn rows 32 ... 352 | 320, 240 + y |
+| `0xe8e08` fov 96 (modes 1 ... 13) | 1 + `[0x4c30c]` (screen size option, 0 = full) | 3 | 640×384 at row 32 | 320, 224 |
+
+The car setup `0x14722` (`0x147cf` ... `0x14855`) sets y of records 0, 1, 2 (config 0) per car:
+y = trunc((PBS `0x370` − 108) × 480 / 200) at 640×480 (× 200 / 200 at 320×200). Viper (76): y = −76, centre
+row 164 = 34 % from the top; the cockpit horizon is well above the middle (Supra 85: 185, F512TR 87: 190).
+The same routine copies PBS `0x36c` into the offset y of camera modes 0 and 10 (`0x147be`, `0x147c4`): the
+cockpit eye height (Viper 1.05 m, Diablo 0.94 m) replaces the table's 0.9. NFSSE Reloaded does both with an
+off-centre frustum (`_game_projection` in nfsse-reloaded's `main.gd`).
+
+## Cockpit view (research, nothing patched)
+
+Static reading of the code, not compared in the game or the emulator, unless marked. Archive format and the
+export tool: docs/FORMATS.md "Cockpit archives". Ported to nfsse-reloaded's `cockpit.gd`.
+Marks: **[c]** confirmed (checked against the data), **[s]** static reading, **[a]** assumed.
+
+**Loader `0x2e990` ... `0x2f1c5`.**
+
+- `[0x4c308]` = high resolution: loads `<car>DH`, else `<car>DL`. [s]
+- Palette `[0x4b5ec]`: `!pal` (a 0x24 palette is reduced >> 2), else the first attachment of `dash`. [s]
+- Shape pointers: `dash` `[0x4b4d8]`, `tach` `[0x4b4dc]`, `sped` `[0x4b4e0]`, `smlt`/`smdk`/`bglt`/`bgdk`
+  `[0x4b5d8]` ... `[0x4b5e4]`, `gate`/`gbak` `[0x4b5c0]`/`[0x4b5c4]`, `nob1`, `lth3`, `lth2`, `lth1` from
+  `[0x4b5c8]` (count `[0x4b5e8]`). [s]
+- Wheel frames by name tables (*data* `0xea828` high res: `str`, `06`, `14`, `22`, `32`, `45` per side; `0xea8b8`
+  low res: `str`, `06`, `12`, `18`, `26`, `34`, `45`). Six pointer arrays: wheel left `[0x4b4e4]`, wheel right
+  `[0x4b500]`, tach left `[0x4b51c]`, speedo left `[0x4b538]`, tach right `[0x4b554]`, speedo right `[0x4b570]`.
+  A missing frame takes the last one found (`[0x4b980]` left, `[0x4b984]` right). [s]
+- Digits `num0` ... `num9`, `numb` (names at *data* `0xea960`) only for car type (car `+0x48a`) 3 or 0xb; flag
+  `[0x4b5bc]`. [s]
+- Points are converted to screen as point + shape centre + shape position (`0x2ee4b`). [c: the mirror rectangles
+  match their frames in the art, the needle centres the gauge hubs]
+  - `dash` → `0x4b604`: p0, p1 = mirror rectangle (inclusive), p2 = big light, p3 ... p7 = small lights; p8, p9 are
+    made relative to p2/p3 but never read. [s]
+  - `tach` → `0x4b65c + 8i` (count `[0x4b5f8]`), `sped` → `0x4b74c + 8i` (count `[0x4b5fc]`); the last point is
+    the needle centre. Speedo point 12 is replaced by the average of 11 and 13 (`0x2f0d1`). [s]
+  - `gate` → 9 points at `0x4b83c`. [s]
+- The window mask `<car>DH.FMM` goes to `[0x4b8b4]`. Its windows are a subset of the index-255 pixels of
+  `dash` (the rest: the top 32 rows and the mirror). [c]
+- Car type by archive: TSUPRA 0, LDIABL 1, P911 2, CZR1 3, F512TR 4, DVIPER 5, ANSX 6, MRX7 7 [s, order of the
+  sound banks]; TRAFFC 11 [a: its `sped` shape sits exactly at the type-0xb digit position].
+
+**Draw `0x31684`** (called from `0x5c03a` only in camera mode 0). Order:
+
+1. Steering wheel frame from |car `+0x18`| (1/256 turn, 16.16) against 0x21999 (2.1), 7, 12.5, 0x133333 (19.2),
+   27 → frames 0 ... 5 (`0x31789`, high res). Negative = left table; the cheat flag `[0x4dd28]` swaps the
+   sides. The wheel and its tach/speedo parts are blitted into the cached dashboard only when the frame changes
+   (`[0x4b8d0]`, `0x815e4`). [s]
+2. Mirror (`0x31916` → `0x5b040`): blits the buffer `[0x1457c]` to p0 if `[0x63e08]`. [s]
+3. Tach face (`0x81230`), speedo face (`0x81580` for type 0xb), needles (`0x2fc40`), the wheel's tach/speedo
+   frames (`0x81580`), gear lever (`0x2e4f0`), lights (`0x30214`). Then `0x2f644`/`0x30d8c`: key toggles and
+   text, not ported. [s]
+
+**Needles `0x2fc40`.** [s]
+
+- Tach: rpm = min(car `+0x3c1`, PBS redline `+0xac` + 980); point = rpm >> 10, the fraction rpm & 1023
+  interpolates to the next point; the line runs from the last point (centre).
+- Speed: |car `+0x68`| × 0x23d70 (2.24, mph) or × 0x39999 (3.6, km/h if `[0x7d140]`); 10 mph or 20 km/h per point
+  (the dial is printed in one unit, so the metric needle reads off).
+- Line `0x8b195(x0, y0, x1, y1, colour, w0, w1)`: a tapered quad, widened along x for steep lines, along y
+  otherwise. Table *data* `0xea710` + 20 × type: r, g, b, w0, w1; default (255, 0, 0), widths 2.0/2.0 (low res
+  minus 1); type 3 (255, 64, 0). The colour is matched to the palette at load (`0x8a390` at `0x2e838` →
+  `[0x4b5f4]`). NFSSE Reloaded draws with float positions; the game snaps to pixels. [a]
+- Digital (types 3 and 0xb, `0x2fdb6`): three digits, leading zeros as `numb` in the first two places; type 3 at
+  high res x 0x131, y 0x16d, step 9; type 0xb at x 0xb0, y 0xeb, step 14. [s; the type-0xb position matches
+  the `sped` art, c]
+
+**Gear lever `0x2e4f0`.** Runs only while the counter car `+0x421` > 0 (16 at a shift; `[0xa800]`, the other
+condition, is always 0). Otherwise `gbak` restores the art (`gbak` is identical to that crop of `dash`, c).
+Knob position by counter: ≥ 14 at the old gear (`+0x41d`, set to the previous gear at `0x40c55`); 13 at the old
+gear's column in the neutral row; 12 at the new gear's column in the neutral row (waits there while the clutch
+`+0x3bd` ≥ 1); 11 ... 1 at the new gear (`+0x3ed`). Gate points 0 = R, 1 = N (also the pivot), 2 ... = gears.
+Drawn: `gate`, then `lth1`, `lth2`, `lth3`, `nob1` centred at pivot + k × trunc((knob − pivot) / 4); without
+boot shapes `nob1` alone at the knob. [s]
+
+**Radar detector `0x30214`.** Level `[0xa814]` = (64 − |segment distance to a car with `+0x512` = 4 (police)|) / 8,
+clamped 0 ... 6 (`0x80164`), halved when the police car is behind. The big light blinks via `[0x4b9f8]`
+(`0x803fe`); the first *level* small lights use `smlt`, the rest `smdk`. [s] NFSSE Reloaded has no police: all dark.
+
+**Camera modes 0 and 1** (`0x13780` ... `0x1387c`, angles `0x140ef`). The offset (eye point) is turned by the car's
+pitch, heading and roll only (`0x13544`), no easing. The view angles get offsets on top: pitch = car `+0x0c` +
+camera `+0x5c`, roll = car `+0x14` + camera `+0x64`, heading + `+0x60` (0), each masked to 1/16384 circle
+(`and 0xfffc00`). Per camera update (`0x1378c` ... `0x137ee`, `[0xa70c]` = 1.0):
+- `+0x5c` = lean `+0x369` + shake `[0x4ba20]` − `0x3e900(+0x42d, +0x428)` (the body's pitch shake, subtracted:
+  the view moves against the body);
+- `+0x64` = lean `+0x365` / 2 − `0x3e900(+0x429, +0x427)` (the body's roll shake).
+The lean is computed in the car tick (`0x41285`, after the integration): when `+0x68` + `+0x60` > 0.1 m/s (signed
+sum) each lean moves half way (truncated) to its target, roll −(`+0x411` >> 8) × (PBS `0x2d4` >> 8), pitch
+−(`+0x415` >> 8) × (PBS `0x2d8` >> 8); else both lose half. Gains are 0.15 for the Viper: about 1° of lean at 1 g.
+The car drawing uses the same leans (`0x66dd9`: pitch + `+0x369`, roll + ¾ `+0x365`). [emulated: the leans tick by tick
+against the port, flat ground, throttle / steering / braking, within 1 %]
+The shake `[0x4ba20]` is written by the dashboard draw `0x31684` (`0x3169a` ... `0x316e6`), i.e. per frame and only in
+camera mode 0; mode 1 keeps the last value (0 after the race start, `0x2f23e`): −0x8000 (−0.5 unit, 0.7°) while
+the landing counter `[0x4ba24]` > 1 (5 after a landing from more than 10 ticks, −1 per `0x38808` call), else
+rand(128) × 256 − 64 (0 ... 0.5 unit, up to 0.7°, `0x52580` = rand16 × n >> 16) while car `+0x4a6` ≠ 0 (traction
+flag of the surface, i.e. on the gravel shoulder) and |`+0x68`| > 1 m/s, else 0. Chase modes (`0x1406a`) have none of
+this. Ported (main.gd); NFSSE Reloaded rolls the random per rendered frame and the mirror follows the view. [s]
+Mode table `+0x38` (→ camera `+0x68`, mirror on) is 1 only for mode 0:
+mode 1 has neither dashboard nor mirror. [s]
+**Mirror pass** `0x5be1c`: `0x1486c(cam, 1)` with the mirror view object (camera `+0x8c` = `0xe8e28`, fov 70,
+scale 0x8000) and the matrix at camera `+0xb8` (not traced: NFSSE Reloaded puts the mirror camera at the driver's
+eye looking back and flips the picture, [a]). With `[0x4d9d7]` the mirror is drawn every other frame. The
+cockpit's 3D view config (*data* `0xe8c7c`, drawn rectangle at `+0x24`) covers rows 32 ... 352. [s] Its
+projection centre is not the middle: row 240 + trunc((PBS `0x370` − 108) × 480 / 200), and the eye height is
+PBS `0x36c` (see "Camera", "Projection centre"; [c] for the Viper against a game screenshot).
+
+## Car model (research, nothing patched)
+
+The car's 3D model comes from `SIMDATA/CARFAMS/<car>.CFM` (format: FORMATS.md "Car models"). Static reading:
+
+| Address | What |
+|---|---|
+| `0x65a91` ... `0x65b55` | load the CFM's palettes: `!PAL` (8-bit ones reduced to 6 bit), `!xxx` kept at car `+0x526` |
+| `0x65160` | model box from the shape vertices (count ORIP `+0x14`): (max − min) << 9 into `+0x64a` (z, length), `+0x64e` (x, width), `+0x652` (y, height); the sign hit test `0x1ee80` uses it |
+| `0x65e30` ... `0x65f1d` | if the car's detail `[0x4dce4 + 4 × car +0x516]` ≥ 200: texture entries of the slots `frntires` / `rertires` (`+0x5fe` / `+0x606`) and of `tire1` ... `tire4` (`+0x5ee` ... `+0x5fa`, table data `0x16f48`); both slots start with `tire4` |
+| `0x65f27` ... `0x6605c` | player only: morphs `left_turn` / `right_turn` (`+0x60e` / `+0x612`), effect point `smok` (`+0x616`), labels `lt_frnt` ... (`+0x61a`..), effect points `fl0` ... `rr1` (`+0x62a`..) |
+| `0x66148` | per frame, player only: tyre texture per axle (`+0x602` front, `+0x60a` rear): 0 = `tire1` below 0.1 m/s (abs `+0x68`) or with axle flag bit 0 (`+0x425` / `+0x426`), 3 = `tire4` above 30 m/s or with flag bit 1, else 1 / 2 alternating (every frame from 10 m/s, every second frame below; toggles `[0x16fe0]`, `[0x16fe4]`); front: also 0 when the car moved less than 0.1 since the last call (not for car types 1 and 10) |
+| `0x6634c` | per frame, player only: front wheel morphs, amount −(`+0x18` >> 5); `0x662e0` = bearing of the car seen from the camera ([`0x63df4`] `+0x10`/`+0x18`) minus its heading `+0x351`: `left_turn` only for 0x0a0000 ... 0x760000, `right_turn` only for −0x760000 ... −0x0a0000, i.e. the wheel on the camera's side, none within 10/256 circle (14°) of straight behind or ahead. Both morphs are the wheel turned left (a turn about the tyre quad's centre, 23 ... 37° by car and side) |
+| `0x66d08` | draw a car (only caller `0x6840a`, edx = 0): camera-space position (car − camera) >> 9 → `+0x391/+0x395/+0x399` (1/128 m, `0x67f1c`); not drawn if depth `+0x399` < 0x20 or > 0x5a00 (0.25 / 180 m) or 2 × depth < \|x\|; `+0x78e` = low-poly when depth > 0x1900 (50 m), never for car slot `+0x516` = 2 (police; with edx ≠ 0: 20 m, not drawn beyond 66 m). Matrix: pitch `+0xc` + shake (`0x3e900`) + lean `+0x369`; roll `+0x14` + shake + `+0x365` − `+0x365`/4 (¾ lean); heading `+0x351`; or the crash matrix `+0x24` while `+0x20` ≠ 0. The whole model, wheels included |
+| `0x66880` | `+0x78e` set: draw the low-poly ORIP `+0x666`, skipping the tyre pictures and morphs; else (player: `0x66148`, `0x6634c`, then) tail lights, police lights, the ORIP `+0x52e` |
+| `0x66971` | slot 2 with `+0x176` & 0xc: police lights, palette 250, 4 entries from data `0x16de0` or `0x16dec`, toggled every 15 ticks of `[0x65c94]` |
+| ORIP render order | groups `inside` (drawn first: inner discs `circ`, `shad`, wheel wells), `surface` (the body), `outside` (the four tyre quads, drawn last, so always over the body; the Warrior's tyres lie 6 ... 22 cm inside its sides) |
+| `0x66921` | per frame: tail light palette entry (`[0x6e5bc + car]`, player 71, set at `0x64fc4`) = data `0x16f83 + 3 × type` while the brake pedal `+0x3b9` > 10, else `0x16f5c + 3 × type` (6-bit RGB) |
+| `0x56004` | texture loader: palette index 254 → the car's tail light entry; 250 ... 253 kept as the police light entries only for slot 2 while `[0x4dd08]` ≠ 0 (remap table `0x19520`, its defaults for other cars not read) |
+| `0x1ee80` | sign hit: \|across\| ≤ `+0x64e` / 2 and \|along\| ≤ `+0x64a` / 2 about the car's origin (the box's full extents, halved here) |
+
+## Car physics (research, nothing patched)
+
+Read from the code. PBS fields: `docs/FORMATS.md` and `nfsse/pbs.py`. Float port: nfsse-reloaded's `car_model.gd`.
+All values are 16.16 fixed point unless noted; angles use 2^24 per full circle (as 16.16: 256 = 360°).
+
+**Checked by emulation** (Unicorn, `emu.py`): `0x408e0` runs on a car struct prepared like the loader does it
+(PBS in memory, `0x18990`, car init `0x3fb90`, a flat one-node track, the wall call at `0x4169d` removed). The
+port follows it tick by tick: straight line (automatic and one gear, standing start from idle and with revs,
+part throttle, coasting, three brake levels), steering with throttle and with brakes, rally mode. Speed stays
+within 0.1 m/s, lateral speed and yaw rate within about 1 %, gear changes on the same tick (a rev limiter or a
+shift can run one or two ticks out of phase). The steering input is emulated too (see "Steering input"). Not
+emulated: ABS, traction control, the pedal input code. On a real track (the AL1 node table at `[0x57430]`,
+`[0x5bb88]` = −1 and `[0x5bb80]` = 0 for an open road, then per tick `0x408e0`, `0x4f534` as `0x5056c` calls it,
+`0x38808` with edx = 1 as `0x382d0`; sound calls `0x5c6d4`/`0x52ea8` stubbed) see "Vertical motion".
+
+**Call chain.** `0x382d0(car)` calls `0x408e0` (physics), `0x5056c`, `0x38808`. Car struct fields used here:
+
+| Car offset | Meaning |
+|---|---|
+| `+0x00/+0x08` | world position x/z (`+0x04` y), in the coordinates of the TRI file |
+| `+0x04`, `+0x58` | height y; vertical speed (m/s, positive up), see "Vertical motion" |
+| `+0x10` | heading, same sense as the node orientation (compared directly at `0x401e2`); `+0x0c` pitch (positive = nose down) and `+0x14` roll (positive = left side lower), smoothed towards the road plane (`0x3871c`); `+0x18` steering angle |
+| `+0x48` | track segment index (table `[0x57430]`, 36-byte entries). The code reads the 14-bit angles as the high word of a dword two bytes below, `sar 16`, `shl 10`: `+0x12` gives the slope (word `+0x14`), `+0x14` the slant, `+0x16` the orientation (word `+0x18`) |
+| `+0x54/+0x5c` | world velocity, m/s: **the persistent velocity state**. `+0x54` is positive towards −x: the position update subtracts it (`0x4127c`) |
+| `+0x60/+0x68` | velocity in the car frame (lateral, longitudinal), recomputed every tick |
+| `+0x6c` | road speed the engine sees (differs while the wheels spin) |
+| `+0x74` | yaw rate, 1/256 circle per second, clamped to ±150 |
+| `+0x3b1/+0x3b9` | throttle / brake pedal 0..255 |
+| `+0x3c1/+0x3c5` | engine rpm / rpm from road speed (min 700, max 11000; above 11000 `+0x3f5` = 1) |
+| `+0x3cd/+0x3d1` | grip limit rear / front, m/s² |
+| `+0x3c9` | grip bonus from the vertical curvature of the road and the roll (`0x4071c`) |
+| `+0x3e1`, `+0x3d9` | slope force along / across the car, m/s² (`0x38b6f`); `+0x3d9` is always 0 |
+| `+0x36d..+0x381` | the points one car length ahead and one car width to the left, their y = height of the road plane there relative to the car's point (`0x38434`, `0x382f0`) |
+| `+0x385..+0x38d` | copy of the position; `+0x389` = height of the road plane under the car |
+| `+0x78/+0x7c` | length / width (PBS `0x2e4`/`0x2e8`), used for the wall distance (`0x401d8`) |
+| `+0x3ed` | gear: −2 R, −1 N, 0 = first |
+| `+0x3e9` | gearbox: 0 = manual, automatic 1 = R, 2 = N, 3 = D (from the player option `[0x4da57 + 75 × player]`) |
+| `+0x3f1`, `+0x3bd` | clutch engaged; shift countdown (PBS `0x354` ticks, −1 = none, `0x3e9c4`) |
+| `+0x3f9`, `+0x3b5` | gear change running: the rpm code zeroes the throttle; the pedal saved for the end of it |
+| `+0x3fd` | wheels on the ground; 0 = the axles deliver no force (`0x3f7de`); set by `0x38808` |
+| `+0x401` | ticks in the air (`0x38917`); −2 → −1 → 0 after a landing from more than 10 ticks |
+| `+0x3e5`, `+0x415`, `+0x411` | engine force of the tick; longitudinal and lateral acceleration |
+| `+0x40d` | how far the rear axle was over its limit under power (`0x3f7a8`), lowers the wheelspin threshold |
+| `+0x425/+0x426` | axle flags front / rear: 1 = slip angle capped, 2 = over the limit under power, 4 = sliding |
+| `+0x405/+0x409` | slide amount front / rear: how far the axle is over its limit (see "Car sound") |
+| `+0x419`, `+0x421` | gear of the previous tick; countdown of the gear lever animation (16 at a change) |
+| `+0x43d/+0x441` | load share front / rear = axle mass × PBS `0x014` (Viper 0.4933 each, not 0.5) |
+| `+0x48e/+0x492` | traction control / ABS available (PBS `0x338` / `0x334` and the player option) |
+| `+0x49a/+0x49c` | downforce terms: cleared by the loader (`0x510bc`), so 0 for every car |
+| `+0x479` | PBS pointer |
+| `+0x4a2` | surface index into `0x4cc00` |
+| `+0x427/+0x429`, `+0x428/+0x42d` | body shake roll / pitch: counter (byte) and amplitude (angle units); drawn only (see "Walls, crashes, props") |
+| `+0x512` | car mode, dispatch `[0x5c1b8 + 4 × mode]` (filled at `0x50526`): 2 = `0x382d0` (this physics), 4 = `0x1cfe0` (crash, rigid body), 1/3/5/6 = `0x7ea20`/`0x7b34c`/`0x7d9e4`/`0x7e0c8` (not read) |
+| `+0x64a/+0x64e` | length / width of the 3D model's bounding box (set at `0x651fc`), used for the prop hit test |
+| `+0x506/+0x50a` | dt = 1/30 s (`0x888`) / ticks per second 30 (network games adjust both) |
+
+**Per tick (`0x408e0`).**
+
+1. Rotate world velocity by −heading into the car frame (`0x3e918` = 2D rotation).
+   The rotation is at `0x40d60`, *after* steps 2–4: rpm, gearbox, engine and resistances still use the
+   car-frame speeds the previous tick left.
+2. Drive train, see below: rpm (`0x3ea98`), automatic gearbox (`0x3e9c4`), engine force (`0x3ed68`). The force
+   comes out in the **tyre force unit**: × (PBS `0x328` >> 6)/4, 2.5 for most cars. Grip limits, brake forces
+   and PBS `0x28`/`0x2c` are in the same unit.
+3. Brake force (`0x40aec`): pedal × 330/256 × (front + rear grip limit), split by PBS `0x1c`; pedal > 240
+   gives a fixed 20 per axle. Rolling against the selected gear (`0x40b48`) the driven axle brakes with PBS `0x28`.
+4. Resistance per axis (`0x3f260`): PBS `drag/mass` × surface drag × floor(v)² + surface rolling decel; never
+   more than stops the car in one tick; /8 when strongly rolled on circuits (track number `[0x4da12]` > 2). Above PBS top speed the
+   longitudinal resistance is raised to the size of the drive force (`0x40cf0`; not on track number 6, tr3): the
+   resistance is not scaled in step 7, so the car slows down until it is under the top speed again.
+5. Each axle (`0x3f7b8`, front with the steering angle): the demand is the acceleration that stops the contact
+   patch in one tick: −v × 30 × load share − resistance/2, plus the yaw term ± yaw × 30 × wheelbase × π/256,
+   which is *not* multiplied by the load share. Laterally it is limited to curve(slip angle) × grip limit,
+   the curve being PBS `0x374` (front) or `0x574` (rear), 512 bytes over 0..45°, `0x80` = 1.0, slip capped by
+   PBS `0xa4`. Longitudinally the demand is replaced: under power (|brake| < |drive|) by drive ± brake, else
+   it is cut to |drive ± brake|. `0x3f60c` applies the friction circle with max + min/4 as the length: over
+   the limit the grip drops by the excess (at most 1/8), the longitudinal force is scaled to it and the
+   lateral one only clamped to the limit (both scaled while braking with pedal > 150). A locked axle (brake
+   pedal > 245, or brake force > 1.25 × limit; never with ABS) slides with 5/8 of the limit (`0x3f56c`).
+   In first gear with wheelspin (`[0xc288]`) the lateral force of an axle over its limit is divided by 8.
+   The steering angle used (`0x40e05`): × 1.5 below 12 m/s without brake, × 0.5 with brake pedal > 200, else
+   steer − steer × v/128. The 32-bit product steer × v (16.16 × 8.8, `0x40e3c`) overflows from |steer × v| =
+   128 (1/256 circle × m/s) on and wraps, so the term is (steer × v mod 256)/128: it never changes the angle by
+   more than ±1 unit, and the speed reduction is in effect absent (seen in emulation with 6 units at 27 m/s).
+   With the real input it is reached in normal driving: a held key always (27 units), a 3-tick tap from about
+   100 km/h, the joystick from about half deflection at 100 km/h.
+6. Sum the axles; with the brake pedal > 100 the longitudinal sum is capped at PBS `0x28` (< 26.8 m/s) /
+   `0x2c` (< 40 m/s) / the larger of both; lateral at PBS `0x31c` + bank bonus.
+7. Next tick's grip limits: (g × load share × PBS grip − / + PBS `0x24`/wheelbase × longitudinal sum) ×
+   surface grip; then `0x4071c` adds the bonus `+0x3c9` to both limits and downforce (v² × car `+0x498/+0x49a`,
+   always 0). Then the longitudinal sum goes **back from the tyre force unit: × PBS `0x32c`/256** (`0x40ff6`;
+   `0x32c` = 65536/`0x328` = 102, so × 0.398). The lateral sum is not scaled.
+   Bonus = sin(slope of the next segment − slope of this one) × longitudinal speed × 4 (× 1.5 when positive,
+   so 6 in a compression and 4 over a crest), the difference taken in steps of 1/1024 circle, plus
+   |roll `+0x14`| (1/256 circle) × |speed| / 64. It is the *slope* (`+0x12`), not the heading.
+8. Integrate v += (resistance + force) × dt, the longitudinal one also + the slope force `+0x3e1` of the last
+   vertical update (`0x410c0`; the lateral `+0x3d9` is 0). Below 0.3 m/s without resistance and slope force, and the car stands still in
+   neutral or without throttle; below 10 m/s in neutral or without throttle both components lose 1/64 per tick.
+9. Yaw: front and rear lateral force × arm / (wheelbase² × π/256), clamped ±150.
+10. Rotate back to world. Position advances by **1.25 × v × dt**, heading by **1.25 × yaw × dt**: the world
+    runs 25 % faster than the speedometer.
+11. **Road assist** (position only): the world velocity is turned into the road direction of the segment;
+    its component across the road loses 1/2^k per tick and is added along the road, k from a speed table
+    (per 8 m/s): data `0xc320` = 16,10,6,4,4,4,3,3,3,3,3,2,1… and `0xc36c` = 16,16,8,4,2,1… (mode M).
+    This is the "on rails" feel at speed. The stored velocity is not changed. Only while the component along
+    the road is positive (`0x411c5`); the table index is (|along| + |across|) / 8 (`0x411a7`).
+12. When `|+0x14|` > 3 (rolled), the heading changes by sin(roll) × (orientation of the next segment − this
+    one) × speed / 128 (`0x41565`..`0x4166e`).
+13. Road edges and walls (`0x40230`, called at `0x4169d`), against the node of the current segment only:
+    offset to the right = (car − node) · right vector, from the node orientation. Left of −verge (node `+0`)
+    or right of the verge (`+1`) the surface index `+0x4a2` becomes the shoulder nibble of node `+6`, else
+    `[0xab08]` (0). The wall is at barrier (`+2` / `+3`) minus the half extent of the car across the road
+    (`0x401d8`: between width/2 and length/2 by the angle between car and road). Beyond it (`0x40461`): the
+    position is moved back by the penetration + 0.3 m; in the road frame the across speed is clamped to ±2
+    (divided by 4 from 24 m/s), the along speed loses 1.25 × |across| (mode M 0.625; backwards 1.25 / 0.5),
+    never past 0; the velocity is rotated 2/256 circle away from the wall; `0x3fed4` sets the heading to
+    5/256 circle (3.5 when the fence nibble of node `+5` is set) away from the wall if the car pointed into it
+    by less than 19/256 circle, or starts a crash at high speed (see "Walls, crashes, props").
+
+After the physics, `0x5056c` updates the segment (`0x4f534`): with m(i) = midpoint of nodes i and i+1, the
+index goes up while the car is closer to m(i+1) than to m(i), else down while closer to m(i−1) (not below 0 on
+open roads, `[0x5bb80]` = closed track; `[0x5bb88]` = index mask: −1 on open roads, nodes − 1 on closed ones,
+`0x4f0ab`). Then `0x38808` (see "Vertical motion").
+
+**Vertical motion (`0x38808`, called by `0x382d0` with edx = 1).** Emulated on AL1 unless marked.
+- Road plane (`0x38548` with edx = 0 → `0x38434`, `0x382f0`): through the node, node + 2 × the side vector
+  word `+0x1c` (1 m to the right) and the next node, of the *new* segment. Evaluated at the car (`+0x389`), one
+  car length (`+0x78`, PBS `0x2e4`, copied by the loader at `0x50ffa`) ahead and one width (`+0x7c`) to the left.
+- atan2 `0x8bb7c`: table `0x4572c` = round(atan(i/256) × 512/π), ratio rounded to 1/256, result in 1/1024 circle.
+  Sines come from the table `0x18448` (1/1024 circle steps), used >> 8.
+- Pitch/roll `0x3871c(car, a, b)`: targets atan2(a − dy_ahead, length) and atan2(−dy_left − b, width); each angle
+  moves 1/4 of the difference per tick (rounded towards zero).
+- Gravity: `+0x58` −= g × dt (`0x9cf5c` = 9.81 × 65536, 0.3269 m/s per tick), and once more half of it unless
+  bit `0x20` of `[0x4da28]` is set: 1.5 g in a normal race. `[0x4da28]` is copied from `[0x7d12a]` (`0x36cd3`);
+  the code only sets bits 4 and 8 of it (cheats at `0x44c72`, `0x44ba4`), nothing sets `0x20` (static).
+  The unreferenced cheat string `LUNAR` at data `0xc4c7` suggests a removed low-gravity cheat (assumed).
+  Then y' = y + 1.25 × `+0x58` × dt (dt >> 4 = 136/4096 s).
+- On the road (y' − 1/1024 ≤ road): y = road height, `0x3871c(0, 0)`, and the vertical speed becomes the road's
+  rise along the velocity: `+0x58` = −(sin(pitch target) × `+0x68` + sin(roll target) × `+0x60`) (`0x389f3`).
+- Less than 0.25 m above the road (`0x4000`): y = y', `0x3871c(0, 0)`, on the ground (`+0x3fd` = 1); the vertical
+  speed keeps falling with gravity, so small crests make the car float a few ticks with full grip.
+- From 0.25 m on, **airborne**: y = y', `+0x3fd` = 0 (no axle forces: no grip, no drive, no braking; steering
+  without effect; resistances and the slope force still act), clutch `+0x3f1` = 0 every tick (the engine
+  revs freely), `+0x401` += 1, `0x3871c(n × 0x3d7, ∓n × 0x28f)` with n = `+0x401`: the pitch target drops the
+  nose by n × 0.015 m at the front point, the roll target grows by n × 0.01 m away from level on the side the
+  car already leans to (`0x38921`). The yaw rate is kept (no lateral forces), the road assist still moves the
+  position.
+- Landing (the road branch with `+0x401` > 0): over 20 ticks the car bounces, `+0x58` += (n / 4) × 0.327 m/s
+  (n / 6 when the low-gravity bit is set and the track file is `tr6`, `0x38a1e`); over 10 ticks pitch and roll
+  are set to the road at once, `+0x401` = −2, `0x5c6d4(0x54)` (records an event with the time `[0x65c94]` into
+  `0x64da8` when `[0x16b74]` = 1: replay marker? assumed), body shake (`+0x428` = 0x1d, `+0x42d` = 9.0), for the
+  player car `[0x4ba24]` = 5 (counted down per call; read at `0x3169a`, camera?), and on the same tick the sound
+  `0x52ea8(−1, 4, 1, |+0x58|)` = collision bank slot 37 (see "Car sound"). Clutch closed again unless in N.
+- No velocity is lost at a landing: the horizontal speed is untouched, only the vertical speed is replaced.
+- Emulated on AL1, same start state and driver on both sides (seg 340 at 67 m/s, seg 295 at 66, seg 160 at 60):
+  airborne 38 / 8 / 4 ticks in the EXE, 38 / 9 / 4 in the port; heights 2.25 / 0.58 / 0.34 m against 2.32 / 0.61 /
+  0.36 m; the bounce after the long jump (−12.1 + 9 × 0.327 m/s) matches. A full run (40 s from the start) shows
+  the same three jump sites with airtimes 6 / 12 / 37 (port 5 / 11 / 42) ticks. Below 50 m/s AL1 has no jumps.
+- Slope force (`0x38b6f`, every tick): `+0x3e1` = (sin(pitch) >> 8) × 2511 = g × sin(pitch), × 0.15 (`0x2666`)
+  while `+0x58` > 0 (climbing), in full downhill; `+0x3d9` = 0. So hills slow the car very little and descents
+  speed it up. Without it the NFSSE Reloaded car was 2 m/s off after 10 s on AL1; with it 0.1 m/s.
+- `0x41565` (in `0x408e0`, after the heading update): with |roll `+0x14`| > 3 units the heading changes by
+  −sin(roll) × `+0x68` × (orientation of the next node − this one) / 128; the two orientations are taken in
+  ±180° each, the difference is not wrapped. Emulated one tick, roll 10 / −6 units on four segments: exact.
+
+**Walls, crashes, props.**
+- Wall extras in `0x40461` (static, NFSSE Reloaded ports them): body shake amplitude min(|across| / 4, 10) units
+  (`0x4065e`), at the right wall `+0x429` = +a, `+0x42d` = −a, at the left one the reverse, both counters 0x1e;
+  `+0x58` > 0 is set to 0 after the call to `0x3fed4` (`0x40702`): no upward speed off a wall. `0x5c6d4(0x32)`
+  (replay event) when |across| > 20 m/s, force feedback `0x4d878` when `[0x7d144]` is set.
+- Body shake: drawn pitch = `+0x0c` + `+0x369` + `+0x42d` × T[`+0x428`] / 16, drawn roll = `+0x14` + ¾ `+0x365` +
+  `+0x429` × T[`+0x427`] / 16 (car drawing `0x66dc3`, `0x3e900`; the cockpit camera does the same at `0x137a5`),
+  T = data `0x4c28c`: 0, 0, −1, −2, −2, −1, 0, 1, 2, 3, 4, 5, 5, 4, 3, 2, 0, −2, −4, −6, −7, −8, −7, −6, −5, −3, 0, 4,
+  8, 12, 16, 16. The end of `0x408e0` (`0x419f2`) counts `+0x427` down by 2 (while > 1) and `+0x428` by 1, so
+  the roll shake lasts half a second, the pitch shake one second. A landing from more than 10 ticks sets the pitch
+  shake to 9 units, counter 0x1d (`0x38ac1`).
+- Crash trigger in `0x3fed4` (static): |across| ≥ 24 m/s and `+0x70` > 35 m/s (mode M: 34 and 45). Then, instead of
+  setting the heading: rates from min(|across| − 6, 14) and (heading − target) / 8 go to `0x78204` (eax =
+  `+0x88`), which adds angular velocity to the rigid body `[+0xc0]` (`+0x3c..+0x44` through its matrix). The car
+  is switched to mode 4 by `0x1cb14`: position and velocity into the body (`+0x24`, `+0x30`), gravity `+0x4c` =
+  −9.81, `+0x4f2` = 1, `+0x512` = 4, event `0x5c`, `0x531dc` for the player. Mode 4 (`0x1cfe0`..`0x1e307`, with
+  `0x2c9c0`) integrates the body, collides it with the road and ends at `0x1cf4e` (`+0x4f2` = 0). Not read
+  further, not ported: NFSSE Reloaded only flags the hit (`wall_spin`).
+- Car against car (static, not ported): `0x1c6a4(a, b)` loads both cars into their rigid bodies (`0x1cbb0`: position
+  with z negated, velocity `+0x54`, gravity −9.81, angular velocity from the yaw rate × 0x648), then `0x1e314`
+  tests the boxes (`0x2b864`, contact `0x2afb8`) and leaves the impact in `[0xa668]`. Above the threshold
+  `[0xa5b0]` (`[0xa5b4]` when a car index `+0x516` is below `[0x4da30]`) both cars go to crash mode (`0x1cd40`,
+  `0x1e45a`..`0x1e6ae`, `+0x4f2` = 1, `+0x512` = 4). With contact: sound `0x52e40(−1, 2, 2, [0xa668])` (slots 33..36
+  by the force, volume and pan from `0x7fb58`) once the impact exceeds the last one by 0.5 (`[0xa5d4]`), and a
+  body shake on both: amplitude min(impact, 10), random sign (`0x52580(10)` > 5), opposite on the other car,
+  counters 0x1c (`0x1c7aa`). The impulse itself (`0x2afb8` and below) was not read.
+- **Props** (`0x1ebf4(car)`, called at `0x1c97a` in `0x1c878`, after all car ticks, `0x51e40`; static, ported).
+  A cursor into the prop list (`+0x4ea` node, `+0x4ee` index) walks to the car's node `+0x48`; every prop of that
+  node that still stands (byte `[0xa5d8]` + 2 × index = 0; the array is zeroed at the race start, `0x1c630`) is
+  tested by `0x1ee80`: prop point = node position + offset; in the car frame |across| ≤ `+0x64e` / 2 and |along|
+  ≤ `+0x64a` / 2; the height is ignored. The first hit sets its byte to race time `[0x65c94]` / 1800 + 1, redraws
+  (`0x5004c`), calls force feedback `0x4d730` when `[0x7d144]` is set, and within 9 segments of the view car
+  `[0x49f04]` plays `0x52d2c(−1, 2, 0xa, 1.0, distance, angle)` = collision bank **slot 33** (`0x52c38`). One hit
+  per call; the return value is ignored: **no effect on the car**. Every prop type counts (no sign check): the
+  wall keeps the car off everything outside the barriers; on AL1, 60 of 998 props lie inside them, all 1.5 × 3 m
+  bitmaps (signs). Gate in the caller (`0x1c918`): only while `+0x80` > right lanes × lane width or < −left lanes
+  × lane width (node `+4` nibbles; lane width = whole metres of the right verge / right lanes, table `0x7d15c`
+  built at `0x7df41` for 1..3 lanes, 0 lanes: 0). `+0x80` is not written by `0x408e0`; its writer `0x786d4`
+  (dot product with the vector at `+0x8c`) is in the traffic code: taken as the offset from the road centre
+  (assumed). Knocked-over bitmaps (`0x4f9c2`..`0x4fbac`, types 4 and 6) are drawn with the height vector laid
+  flat at angle −rotation' + 90° − node orientation, rotation' = −rotation folded into ±90° (`0x4fb1a`): the
+  sign falls flat across its own plane (along the road for rotation 0); 3D models (type 1) are drawn unchanged.
+
+**Engine rpm (`0x3ea98`).** Road rpm `+0x3c5` = `+0x6c` × PBS `0x54` × gear ratio, at least 700. Clutch open:
+rpm falls by PBS `0x358` (half in neutral) towards idle, or rises by throttle × PBS `0x35c` up to redline ×
+pedal/256. In gear it follows the road rpm: falls by PBS `0x360` (1/8 of it while the rear axle is over its
+limit under power), rises by PBS `0x364`. Capped at 11000, which also sets `+0x3f5` (engine blown?).
+
+**Engine force (`0x3ed68`).** Clutch open: 0. Road rpm above engine rpm: drag, (road − engine) × 8 ×
+PBS `0x368` × ratio. Engine rpm above redline × pedal/256: engine braking (PBS `0x368`), at most 16 × v;
+this is also the rev limiter. Else torque table `0x18a04` (200 rpm steps, no interpolation) × gear ratio ×
+PBS `gear_torque/256`, capped at 7.0, × pedal/256. In first gear at full throttle, when the engine rpm
+is more than 3 m/s away from the road speed, the force is 1.25 × that speed difference instead. All of it then
+× the tyre force unit. The torque table is converted once at load (`0x18990`): T × final drive × efficiency
+(`0x3c`) / wheel radius / mass = m/s² per unit gear ratio; with the automatic gearbox the efficiency is × 248/256.
+**Wheelspin** (`0x3f0e6`): with the pedal > 240, rear-wheel drive, the force above the rear grip limit and the
+rpm under PBS `0x298` − 500, `+0x6c` follows the engine rpm instead of the car; else it falls back to the
+car's speed by 15/128 × data `0xc270[gear]` per tick.
+
+**Gearbox.** Automatic in D (`0x3e9c4` every tick, selection `0x188a0`): up when the road rpm passes PBS
+`0x294[gear]` (Viper 5900), down when the gear below would run under 15/16 of its entry. A change opens the
+clutch for PBS `0x354` ticks (3: three ticks without drive) with the throttle cut. The automatic starts in N;
+the shift-up key (`0x48714`) selects D with one tick more. Manual changes are in the same function.
+
+**Pedals.** The input code moves the pedals at fixed rates per call. Keys (`0x48990`): throttle + PBS `0x33c`
+(25) / − `0x340` (17); brake + 1.25 × PBS `0x344` up to pedal 144, then 1.25 × `0x348` (2 per call: full
+braking builds up slowly), release by `0x34c`/`0x350`. Analog axis (`0x48a80`): throttle + 76 / − 51 (− 12
+with the clutch open). Read only.
+
+**Steering input.** `0x10400` (per-car control callback, `[0x5c1e4]`) runs once per tick in the same loop
+function as the physics callback (control loop `0x51b15`, physics loop `0x51dfd`, no return in between), before
+it; it calls `0x483e4` (keys, `[0x4d974 + 12 × player]` = 0) or `0x4853c` (joystick) with the 6 steering bits
+j = −32..31 of the control word (j ≥ 1 is taken as j + 1), then the pedal code. It also passes the angle to a
+point six segments ahead (`0x10010`) but zeroes it unless |angle| ≤ 0x40 raw (0.001 units): in effect 0.
+The game's positive angle turns right (keys: first configured key → j = −32, second → 28, `0x48c36`; the
+joystick X grows to the right; the key order of the config at `0x36b12` is assumed to be left, right).
+- Keys (`0x483e4`): target ±27 units for |j| > 15, else 0. Step = PBS `0x300` (4) × min(PBS `0x30c` (2.2,
+  CZR1 2.5) − min(floor|v| × PBS `0x310` (0.04), 1.5), 1.6): Viper 6.4 units up to 15 m/s, 4.8 at 25 m/s, 2.8
+  from 38 m/s on. Moving forward, the step is << PBS `0x314` (× 2) when steer moves towards the centre and
+  >> PBS `0x318` (/ 2) when it moves away from it, and once more × 2 / 2 without a key (centring). So turning
+  in takes 3.2 / 2.2 / 1.4 units per tick at 50 / 100 / ≥ 137 km/h (full lock after about 9 / 13 / 20 ticks),
+  centring is 8 × faster. Standing or reversing: the plain step. `steer=2` doubles PBS `0x300`.
+- Joystick (`0x4e0b8` → `0x4853c`): j = floor(x × 35 steps) ∓ 3 dead zone; angle from the table `0xc538`
+  (0.2 … 28.5 units: j = 0 gives +0.2, full lock 28.5 = 40°). Towards the centre the angle follows at once;
+  away from it at most 1.5 units per tick (4 when more than 12 away), less (v − 18 m/s)/128 above 18 m/s.
+- Emulated (`0x483e4` / `0x4853c` called directly, 20000 random states, all PBS files): the float model of
+  nfsse-reloaded's `car_model.gd` agrees within 0.0002 units. Emulated with `0x408e0`: keys tapped / held at 50–200 km/h,
+  full braking, standing start: steering angle bit-equal, axle flags equal on every tick but the first
+  (standing still, where the game's atan of (0, 0) sets flag 1), slide amounts within 0.3, speed within 0.13 m/s.
+
+**Slide amount, squeal, skid marks.** Each axle (`0x3f7b8`) leaves flags in `+0x425/+0x426` (cleared per call)
+and a slide amount in `+0x405/+0x409` (cleared by the tick at `0x40e5e`, capped at 150): flag 1 when the slip
+angle exceeds PBS `0xa4` or, on a locked axle, |longitudinal demand| > limit; laterally beyond 8 × curve × limit
+at a slip over 15 units the axle slides: over 30 units flag 1 and amount = excess, else flag 4 and excess/4.
+Under power flag := 2 (byte store) when |drive ± brake| + |lateral| > limit, amount = max(8 × friction-circle excess,
+lateral amount); otherwise friction-circle excess OR (bitwise, 16.16) the lateral amount; locked: magnitude −
+5/8 × limit; with ABS active (`+0x4b6`) 0. Tyre squeal (`0x41709`, sound 0x28): any amount, `+0x70` > 20 m/s and
+flag 1 on either axle. Skid marks (`0x671dc`, called from `0x68243`/`0x6836b`, skipped while `[0x4d9d7]` ≠ 0):
+per axle amount ≥ 60 and flags & 3; the record (wheel positions, segment, time `[0x65c94]`, surface type) goes
+into a ring of 0xa0-byte entries at `0x69574`. Emulated: full braking (locked) marks on both axles every tick,
+steady cornering and a standing start (Viper, flat road) none.
+
+**Units and statistics.** The speedometer shows |`+0x68`| × 3.6 km/h or × 2.24 mph (`0x2fd74`), without the
+1.25 of the position update. The acceleration statistics (`0x417a2`, only on track number 3, tr1, near the start line)
+start the clock while the car is under 0.2 m/s and take 0–60 and 0–100 mph at 26.786 and 44.65 m/s; the
+quarter mile is 84 track slices from the slice of the start, a world distance, so about 403 m of
+speedometer distance. Emulated Viper, full throttle from standstill on flat ground: 0–60 mph 4.9 s, 0–100
+10.8 s (automatic) / 10.6 s (manual, shifting at 5900), 403 m in 13.3 s at 113–114 mph. Measured in the game
+(Rusty Springs): 4.8 s, 10.6 s, 13.2 s at 111 mph.
+
+**Surface table** `0x4cc00` (16 bytes per entry: grip 8.8, drag factor 8.8, rolling decel 16.16 m/s², traction
+flag), three entries: 0 = road, 1 and 2 = the shoulder surfaces of the track nodes (node `+6` nibbles; every AL1 node
+uses 2, 24 use 0). Filled only by `0x3f364`, called from the car init `0x3fb90` (`0x3fb98`); every other access
+reads (`0x3f09e`, `0x3f26e`, `0x40f97`, `0x672ea`, `0x7fd7c`). The branch depends on the track number `[0x4da12]`
+and the stage `[0x4da0e]` (`0x47b58` returns both; the stage is 0 on circuits). The track number indexes the name
+table at `0x36290` (cy 0, cl 1, al 2, tr1 3, tr2 4, tr6 5, tr3 6, tr7 7, tr4 8), the file name is prefix + stage + 1
+(`"%s%d"`, `0x3786b`), so **AL1 = track 2, stage 0**. [s]
+
+| Branch | Entry 0 (road) | Entries 1 / 2 (shoulder) |
+|---|---|---|
+| track 2, stage 2 (AL3) | 1.0 / 1 / 0.2, no flag | 0.297 (`0x4c`) / 1 / 0.1, flag 1 on entry 1; entry 2's flag is not written (stays from the last race, 0 in the first race after the start: BSS) |
+| track 3 (TR1) | same | 1.0 / 20 / 0.2, flag |
+| track ≥ 4 | same | 1.2 (`0x133`) / 1 / 0.2, flag |
+| default (CY, CL, AL1, AL2) | same | 0.797 (`0xcc`) / 15 (`0xf00`) / 0.35 (`0x5999`), flag |
+
+Mode M afterwards overwrites all three with 1.5 / 0.5 / 0.1 and the flag. How the values enter, all against the
+surface `+0x4a2` that `0x40230` set at the end of the previous tick (a car's centre beyond the verge of its node:
+no wheel positions, no partial "one side on gravel"; the whole car gets the shoulder values):
+- Grip: both axle limits × grip/256 (`0x40fa2`, `0x40fcd`), so the car has 20 % less grip on the AL1 shoulder.
+- Resistance `0x3f260`, called for the longitudinal and the lateral speed: (PBS `0x34` × drag >> 8) × floor(v)²
+  + rolling decel, at most |v| × 30. On the AL1 shoulder the air-drag term is 15 times the road's and the rolling
+  decel 0.35 instead of 0.2 m/s², on both axes: sliding sideways on gravel brakes very hard.
+- Traction flag: `+0x4a6` = 4 (else 0) on every resistance call (`0x3f281`), read by the cockpit shake (`0x316af`);
+  the tyre sound picks the gravel slots by it (`0x7fd7c`); in mode M the wheelspin path (`0x3f09e`).
+- Wind/road noise: louder and lower whenever `+0x4a2` ≠ 0 (`0x535d7`), independent of the table.
+
+Emulated on AL1 (`0x408e0` with the walls `0x40230`, segment update and `0x38808`, the table filled by `0x3f364`
+with `[0x4da12]` = 2, `[0x4da0e]` = 0; Viper on the straight from node 208, gear settled, 12.5 m right of the node,
+i.e. on the shoulder between verge 10 m and barrier 16 m), km/h after 0 ... 5 s:
+
+| Start, pedal | EXE road | EXE shoulder | port shoulder |
+|---|---|---|---|
+| 100, coasting | 100, 92.4, 85.1, 74.6, 64.2, 55.2 | 100, 82.9, 64.5, 51.0, 40.7, 26.2 | 99.8, 82.9, 64.5, 51.1, 40.9, 26.7 |
+| 100, full | … 151.8 after 5 s | 100, 100.2, 99.9, 99.8, 99.9, 100.1 | 100.4, 100.3, 100.1, 100.1, 100.2, 100.6 |
+| 180, coasting | … 138.1 after 5 s | 180, 140.8, 112.6, 91.6, 74.3, 58.8 | 179.7, 140.8, 112.7, 91.8, 74.6, 59.0 |
+| 180, full | … 205.4 after 5 s | 180, 154.8, 137.7, 126.3, 113.0, 109.2 | 180.3, 154.8, 137.8, 126.5, 113.3, 109.5 |
+
+The same with a closed-loop driver steering from the road onto the shoulder (node 150 → 12.5 m right from node
+210) agrees within 3 km/h. So the strong braking on the AL1 shoulder is the game's car tick: with full throttle the
+Viper just holds 100 km/h there, coasting it loses about 15 km/h per second. The port only had grip 0.8 instead of
+`0xcc`/256. Not compared with the running game. [s; emulated]
+
+**Mode M = rally mode** (global `[0x4dd2c]`): a cheat, 0 in a normal race. The menu code at `0x449f1` sets it
+when the key sequence stored at data `0xc493` (each byte − 0x63: `EARALLYE`) is typed, and the track selection
+(`0x4287c`, `0x42984`) then cycles through it as a track variant; `[0x4dd28]` next to it is the same for the sequence
+`SKCART` at `0xc48c`. When set, the loader (`0x50e79`) halves PBS grip front/rear, `0x328` (and recomputes
+`0x32c`), `0x320`, `0x28`, `0x2c`, multiplies `0x24` by 1.5 and the efficiency by 1.2 (1.3 on track number 3),
+copies the front grip curve over the rear one; every surface becomes 1.5/0.5/0.1 with the traction flag;
+the stronger road assist table is used; a yaw-rate controller at `0x41365` steers yaw towards a target from
+steering and speed; on a surface with the traction flag the engine force is × 4 with free wheelspin while it
+exceeds the rear limit (`0x3f09e`), and from second gear on below 25 m/s at full throttle it doubles.
+Emulated Viper: 0–60 mph 4.4 s.
+
+Open: the crash mode `0x1cfe0` and the car-against-car impulse `0x2afb8` (not read, not ported), the writer of
+`+0x80` for the player car (prop gate), the yaw controller of the rally mode, ABS and traction control (not ported), the pedal rates (not emulated),
+the unit of the statistics clock `[0x65c94]`.
+
+## Car sound (research, nothing patched)
+
+Read from the code; the BNK format is in `docs/FORMATS.md`, the port is nfsse-reloaded's `car_sound.gd`.
+
+**Checked by emulation** (Unicorn): the car tick `0x408e0` followed by the sound pass `0x53338` and `0x7fcbc`,
+with the calls into the sound library replaced by a log. Against the port over five drives (acceleration with
+lift-off, standing start with wheelspin, cornering, full braking, slalom; 2030 ticks): shift sounds on the same
+ticks and channels, engine and tyre voices with the same slot, volume, pitch and pan apart from single steps
+where the float physics is a tick early or late. Read only, not run: walls (`0x404f0`), track sections (tunnel,
+bridge, roadside), the horn, outside views, everything about opponents, traffic and car-to-car crashes, and the
+library below its entry points (so: how volume and pitch values become samples).
+
+**Banks.** `0x52774` loads four banks per race (`0x52718` → library `0x8b820`, `0x958f5`): the player car's
+(names at code `0x524c0`, by car number: `Supra_sw`, `Diablosw`, `911_sw`, `ZR1_sw`, `tr512_sw`, `Vipersw`,
+`NSX_sw`, `RX7_sw`), the opponent's (`0x524f0`: `O…mb.bnk`, `traffcO.bnk`), the collision bank (`0x52550`:
+`COLLSWWT`, on track 7 (`[0x4da12]`) `COLLSWMT`; with sound setting `[0x4da6f + 75 × player]` = 2 the 8-bit
+`COLLSBWT` / `COLLSBMT`) and `NFS_FMmb.bnk`. `COLL_SW`, `COLL_SB`, `TESTBANK` and the `…3D` banks are not named
+in this code. The slot numbers of the four banks do not overlap; a sound is addressed by its slot alone.
+
+**Library** (EACSNDF, 16 channels of 0x28 bytes at data `0x80fa4`). All values are 0..127.
+
+| Call | Meaning |
+|---|---|
+| `0x95a7a(slot, pan, volume, pitch)` | start a slot; returns the channel or a negative error. The channel comes from `0x98bf5`: a free one out of the slot's channel mask, else one of the mask whose sound has a priority ≤ the new one, else the sound is dropped |
+| `0x8169b(ch, volume)` | channel level = header volume × volume × master `[0x199e6]` / 127² (`0x9ea7d`) |
+| `0x8179e(ch, pitch)` | cents = header detune + (pitch − 64) × header range × 100 / 64 (`0xa2181`); rate × 2^(cents/1200) (`0xa2196`). Range 12 = one octave down at 0, almost one up at 127 |
+| `0x8171b(ch, pan)` | 64 = centre; below it one side falls to 2 × pan / 127, above it the other to (127 − pan) × 126 / 62 / 127 (`0xa1fbb`) |
+| `0x81814(ch)` / `0x8193c(ch)` | stop / 0 while the channel plays |
+
+The game keeps (channel, slot) pairs in 16 "voices" at `0x5c2dc` (`0x531ac` stops one). Every write is scaled by
+the effects volume `[0x4da67 + 75 × player]` / 127; 0 skips the whole pass.
+
+| Slot | Bank | Channel (mask) | Use |
+|---|---|---|---|
+| 1 | car | 6 | engine under load, loop (voice 7) |
+| 2 | car | 1 | engine off the throttle, loop |
+| 3 | car | 14 | horn, loop (`0x5316c`, while car `+0x4ba` is set) |
+| 32 | car | 4 | gear shift, one-shot, priority 30 |
+| 33..37 | collision | 4 or 5 | crashes, one-shots, priority 80, random detune ± 250..300 cents: 35 = wall; 33..36 car against car, picked by the force (`0x52c38`); 33 also = prop knocked over (`0x1ef94`); 37 = from `0x38b44` with the vertical speed `+0x58` (landing ?) |
+| 38 / 40 | collision | 4 / 12 | front / rear tyres on a surface with the traction flag (gravel) |
+| 41 | collision | 5 | wind and road noise, loop, priority 90 |
+| 42 / 43 | collision | 4 / 12 | front / rear tyre squeal, priority 50 |
+| 62 | collision | 11 | roadside loop (61 on track 7) |
+| 80 | collision | 15 | random one-shot in tunnels on track 5 |
+| 39, 45..58, 63 | collision | | opponents and traffic (`0x52b10`, `0x800a0`), not read |
+
+Channel 4 is shared: a crash takes it from the squeal (80 ≥ 50), the shift sound does not get it while the front
+tyres squeal (30 < 50), and the squeal waits until a one-shot there has ended (`0x52fcb`).
+
+**Per tick.** The world step calls, after the car ticks, `0x7fef8` → `0x53338(car, pan angle, distance)` and
+`0x7fcbc` (`0x51f72`). In the cockpit views distance = 1 (16.16 metres) and angle = 0; else both come from the
+camera (`0x7fb58`). Distance volume `0x7fb2c` = 127 × (32 m − distance) / 32 m.
+
+- **Engine** (`0x5369f`). pitch = rpm (`+0x3c1`) × 127 / (PBS redline `0x0ac` + 2000), at most 127. The throttle
+  is smoothed in `[0xe368]`: towards a higher pedal (`+0x3b1`) by half the gap per tick, towards a lower one by an
+  eighth. i = smoothed / 2; slot 1 gets curve[i], slot 2 curve[128 − i], curve = 129 dwords at data `0xdf50`
+  (0, 3, 7, 10 … 127, 127; steep at the bottom). Both × master / 128, master = (pitch + 20) × (distance volume
+  + 1) / 128, at most 127: the engine gets louder with the revs. Both loops always run with the same pitch: a
+  crossfade, no switch. During a gear change the rpm code holds the pedal at 0 (`0x3eab0`), so every shift
+  fades to the off-throttle loop for its three ticks.
+- **Wind / road noise** (`0x53434`), slot 41: volume = 2 × speed (`+0x70`, m/s), pitch 64. On a shoulder
+  (surface `+0x4a2` ≠ 0) volume × 1.25 and pitch 24; in a tunnel (`+0x4aa`, node types 4, 7, 9, 12, 13)
+  volume + 20 and pitch 94; on node types 5 and 18 (`+0x4c6`) the pitch swings between 64 and 94 by speed / 2
+  per tick. Outside the cockpit views × 0.6. At most 127.
+- **Roadside loop** (`0x5337a`), slot 62: on node types 14 / 17 (`+0x4ca`) panned fully to one side, on 15 / 18
+  (`+0x4ce`) to the other; the volume rises by 5 per tick up to 125 and falls by 5 after.
+- **Tyres** (`0x7fcbc` → `0x52e1c` → `0x52d2c`), only while the engine sound runs (`[0xded4]`). Input are the
+  slide amounts of the axles, car `+0x405` front and `+0x409` rear (see below). Front, channel 4: playing
+  while the amount is > 0, pitch = its integer part every tick, volume = amount × distance volume / 128, which
+  is full volume for any amount above 1/512. Rear, channel 12: volume = distance volume, the pitch is the amount
+  at the moment the squeal starts and stays (`0x52cf0`). Both stop at once when the amount is 0. Slot 42 / 43,
+  or 38 / 40 on a surface with the traction flag (`0x4cc0c`). In the cockpit views the front squeal is panned
+  by the lateral acceleration `+0x411` × 6 (in 1/256 circle, `0x7fd1b`), the rear one is centred.
+- **Gear shift** (`0x40c18`, in the car tick): a gear change sets the counter `+0x421` (gear lever animation
+  of the cockpit) to 16. It counts down one per tick, waits at 12 until the clutch countdown `+0x3bd` is over,
+  and when it reaches 11 slot 32 is played through `0x52d2c` (type 13): four ticks after the change with
+  PBS `0x354` = 3. Only for the car of the camera and only in view 0 (`[0x49ecc]`, the cockpit), at pan 79
+  (angle `0xf0`: slightly to one side, where the lever is).
+- **Wall** (`0x404f0`): at a wall with type nibble 0 (node `+5`), hit with more than 6 m/s across the road,
+  `0x52e40` plays slot 35 (type 2 / 9). Pan 104 or 24 by the side in the cockpit views. Other walls are silent,
+  and there is no scraping loop. Above 20 m/s `0x5c6d4(0x32)` is called as well (not read).
+- One-shots (`0x52d2c` with voice −1) always play with pitch 64 and the distance volume; the force only picks
+  the slot.
+
+**Slide amounts** (`0x3f7b8`, cleared before the axle calls at `0x40e5e`, at most 150; also the input of the
+skid marks at `0x41709`). Locked axle: friction circle length − 5/8 limit (`0x3f600`). Else e = length − limit
+if positive (`0x3f6a1`) and x = the lateral demand above 8 × (curve × limit), taken only at a slip angle above
+15/256 circle and divided by 4 up to 30/256 (`0x3f99e`). Under power the amount is max(8 × e, x), else
+e OR x, a bitwise or of the two fixed point numbers (`0x3fb2a`). ABS (`+0x4b6`) clears it.
+
+Open: the direction of the pans (which side is 0), the horn and track parts in game, the opponent voices.
+
+## Rejected / failed experiments
+
+| Idea | Result |
+|---|---|
+| Draw distance > 32 via a code cave that builds a 64-entry detail table at track load and rewrites the 16-bit-fixup readers (`extend_detail_table`, still in the source, disabled) | crashed mid-race; superseded by the index clamp in `far_track` |
+| Walls/objects detail 8 | stray grass polygons |
+| Detail 9 / 12 | crash at race start (divide by zero at `0x83cdb`) |
+| Traffic front +30 | visible pop-ins |
+| Traffic rear −11 | police car never appears (placed at −12/−18) |
+| More than 7 traffic cars | not tried; would need the 10-entry tables and the replay key frame format extended, see "Car slots" |
+| Larger horizon artwork | overflows an internal limit |
+| Runtime cockpit scaling, in-game resolution menu | not pursued |
+| AI-upscaled cockpit art | dropped for licensing/consistency; Lanczos from the original art only |
+
+## Tools
+
+- `le.dis(a, b)` / `python3 nfsse/le.py 2d5dc:2d6b4`: disassembly (needs capstone, dev only).
+- `emu.py`: Unicorn harness that flat-loads the EXE with fixups applied and calls pure routines
+  (dev only). Data globals are at `0xE0000 + raw` in emulation.
