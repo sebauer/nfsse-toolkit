@@ -893,8 +893,9 @@ emulator, `verify/emu/gearbox.py` in nfsse-reloaded). The car starts in N (gear 
 - During a shift the rpm code zeroes `+0x3b1` itself; the end of the shift puts back the pedal saved in
   `+0x3b5`. Quirk: down within the 3 ticks of an automatic shift leaves the throttle cut in N until D is
   selected again.
-- Not ported to Reloaded: shift keys are ignored while the race clock `[0x65c94]` is under 300 (start
-  countdown); cars with `+0x48a` = 4 sometimes take 3 ticks more for an up shift.
+- Race clock `[0x65c94]` under 300 (start countdown): `0x48714` only stores the key state `+0x3d5` and skips the
+  clutch countdown; a key held through 300 does not count as a new press, it has to be pressed again (emulated,
+  `verify/emu/start_lights.py`). Not ported: cars with `+0x48a` = 4 sometimes take 3 ticks more for an up shift.
 
 **Pedals.** The input code moves the pedals at fixed rates per call. Keys (`0x48990`): throttle + PBS `0x33c`
 (25) / − `0x340` (17); brake + 1.25 × PBS `0x344` up to pedal 144, then 1.25 × `0x348` (2 per call: full
@@ -997,7 +998,7 @@ Emulated Viper: 0–60 mph 4.4 s.
 
 Open: the crash mode `0x1cfe0` and the car-against-car impulse `0x2afb8` (not read, not ported), the writer of
 `+0x80` for the player car (prop gate), the yaw controller of the rally mode, ABS and traction control (not ported), the pedal rates (not emulated),
-the unit of the statistics clock `[0x65c94]`.
+(the statistics clock `[0x65c94]` is 1/60 s: +2 per race tick at `0x63551`).
 
 ## Car sound (research, nothing patched)
 
@@ -1100,7 +1101,28 @@ Not compared with the running game yet except the bar's positions.
   which calls the digit painters `0x2d5dc` (clock), `0x2ddc0` (speed), `0x2dee8` (gear), `0x2df78` (miles),
   `0x2e100` (laps), `0x2e368` (race position). Fonts: shape names in data `0xf6c84`, grey `gry0`..`gryb` →
   `[0x656b8]`, yellow `yel0`..`yelb` → `[0x656e8]`, red `red0`..`redb` → `[0x65728]`, loaded at `0x5f574`. The
-  bar shows from clock tick 360.
+  bar graphic shows from clock tick 360 (redrawn at `[0x4b944]` = last light clock + 10, i.e. 370), the values
+  from > 360, the yellow time from 390 (`0x2d5e5`).
+- **Start lights** (`0x2dbbc`, called from the bar code `0x3114a` while the clock is < 360, instead of the bar):
+  five lights 120×28 at x = 130 × i, y = 1 (320×200: 65 / 0) on a black strip over the 32 bar rows (fill colour
+  `[0x5d5c8]`). Lights 0–2 red (`srdd`/`srdl`), 3–4 yellow (`syld`/`syll`); light i comes on at clock 60 × i, so
+  the first at once and then one per second; from 300 all five are green (`sgrn`). Shape pointers
+  `[0x65768]`, `[0x6576c]`, `[0x65770]`, `[0x65774]`, `[0x65778]`, loaded at `0x5f2d7`. There is **no start
+  sound**: the cue routine `0x5257c` (argument 0 per red, 1 per yellow, 2 at green) is an empty `ret` in both
+  EXEs. Nothing holds the car apart from N and the locked shift keys; throttle revs the engine in N and there is
+  no false start. The displayed time is clock − 300 (`0x2d3ac`, also lap times `0x505c4`, `0x517cf`); opponents
+  wait until clock 310 (`0x7d0a7`). The patcher stretches the lights in `hud.py` (step in `exe.py`
+  `0x2dd47`/`0x2dd99`).
+- **Race init and tick:** `0x6356c` sets the clock to 0 and arms six cue flags `[0x65c9c..0x65ca6]`. `0x6348c`
+  sets the tick flags `[0x4f1bc]` (bit 1 every tick, bit 4 when clock % 4 = 0, bit 0x10 every fourth), calls
+  `0x519d8` and adds 2 to the clock (`0x63551`). Bit 4 steers the loop at `0x51b07` and the rpm update `0x3ea98`
+  in gear (`0x40a2a`; in N it runs every tick). The emulation harness sets bit 4 permanently: whether the
+  player's input and rpm really run at 15 Hz in the game is unchecked.
+- **Start camera:** the race setup `0x5bb47` selects camera mode 8 unless `[0x63e14]` holds a mode 1…13 (not
+  traced): type 4 with the cockpit eye (−0.4, 0.9, 0) as target and start offset `+0x48` = (0, 9, −38) m; per
+  update offset and heading approach by >> 5 (road direction from node seg − 12 to seg + 12, look point 20 m
+  ahead, `0x13968..0x13af4`, step `0x13630`); ends when offset z ≥ −3.5 m (`+0x44`, `0x13cfe`, about 75
+  updates), then mode `+0x40` = 0 (cockpit).
 - **Digit positions** (x, y, step; each moves with a bar group, see the layout table above): yellow clock
   (144, 5, 19), grey reference time (31, 8, 13), speed red 3 digits (262, 2, 27), gear (378, 5), miles
   (440, 5, 19), laps (448, 5, 19, total at x 498), position (580, 5).
