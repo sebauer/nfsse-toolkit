@@ -786,7 +786,10 @@ open roads, `[0x5bb80]` = closed track; `[0x5bb88]` = index mask: −1 on open r
   speed it up. Without it the NFSSE Reloaded car was 2 m/s off after 10 s on AL1; with it 0.1 m/s.
 - `0x41565` (in `0x408e0`, after the heading update): with |roll `+0x14`| > 3 units the heading changes by
   −sin(roll) × `+0x68` × (orientation of the next node − this one) / 128; the two orientations are taken in
-  ±180° each, the difference is not wrapped. Emulated one tick, roll 10 / −6 units on four segments: exact.
+  ±180° each, and the difference **is wrapped** by the game's 16-bit angle arithmetic (emulated one tick with roll
+  10 on the ±180° and 0/360° wrap nodes: the EXE applies only the real 1°–3° step; `verify/emu/heading_wrap.py`;
+  an unwrapped step of about 357° was the phantom push on TR1–TR4). Emulated one tick, roll 10 / −6 units on four
+  segments: exact; at the ±180° wraps the EXE is about 0.01 unit off the formula.
 
 **Walls, crashes, props.**
 - Wall extras in `0x40461` (static, NFSSE Reloaded ports them): body shake amplitude min(|across| / 4, 10) units
