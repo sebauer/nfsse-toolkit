@@ -850,6 +850,30 @@ is more than 3 m/s away from the road speed, the force is 1.25 × that speed dif
 rpm under PBS `0x298` − 500, `+0x6c` follows the engine rpm instead of the car; else it falls back to the
 car's speed by 15/128 × data `0xc270[gear]` per tick.
 
+**Nitro (`0x3ed8e..0x3eea8`).** The block that looked like a "burnout / forced throttle" is a nitro boost; the
+burnout is its side effect. It only runs with the clutch engaged (`+0x3f1` ≠ 0): not in N, during a gear change or
+in the air. Emulated tick by tick (`verify/emu/nitro.py` in nfsse-reloaded).
+- *Path A, cheat NITRO* (`[0x4cca0]`, set at `0x44ace` when the menu cheat is typed; local player
+  `[0x4dd58] == +0x47d`, single machine `[0x7d136] == 0`). The cheat strings at data `0xc48c..0xc4d0` are each
+  byte − 0x63: SKCART, EARALLYE, EXPLODE, CASINOVILLE, CONCEPTCAR, TURBO, NITRO, LUNAR, ROCKYROAD. Trigger: N
+  (scancode 0x31) held with LShift (0x2a), RShift (0x36) or B (0x30) while no boost runs (`[0xc31c] == 0`); key
+  table `[0x17ac8 + scancode]` (`0x46e94`, `0x91d60`, table `0x17b74`). Then `[0xc31c] = 1`, `[0xc314] =
+  timer + 200`, `[0xc318] = timer + 400`, rpm `+0x3c1` = PBS `0xac` (redline) + 1200. The timer `[0xd100]` is
+  incremented by the IRQ0 callback `0x4c454` (PIT at `[0x17940]` = 100 Hz, set at `0x81078` / `0x8111f`): the
+  boost lasts 2 s (61 physics ticks), then nothing until timer > start + 400 (2 s lockout), then `[0xc31c]` is
+  cleared. `[0xc31c]` is also cleared while the timer is under 100.
+- *Path B, no cheat:* a human player's car (`+0x47d < [0x4da30]`) while `[0x4ccac + 4 × index]` is set. The
+  control-word reader `0x49445` sets it when both shift bits `0x3000` are in the word and clears the bits (no
+  gear shift that tick). The input encoder sets both bits (`0x48dfc`) only when B + R + W are held and the
+  player's gearbox option `[0x4da57 + 75 × p]` is automatic. Boost on every tick it is held, rpm = redline +
+  1200 on every tick.
+- *Boost tick:* pedal `+0x3b1` = 255 (stored, the input code ramps down from it), the engine-braking / rev-limiter
+  branch is skipped, the torque-path force is × 4 (`shl ecx, 2` at `0x3f05b`, after the pedal scaling or the
+  first-gear launch formula; not in the drag branch or with the clutch open). Nothing is written to sound or
+  skid marks: the effects come through rpm, pedal, wheelspin and slide amounts (from standstill with path B the
+  rear slide amount stays at 150 with flag 2, so the game draws skid marks).
+- Unknown: whether `[0x4cca0]` is reset between races (only `0x44ace` writes it).
+
 **Gearbox.** Automatic in D (`0x3e9c4` every tick, selection `0x188a0`): up when the road rpm passes PBS
 `0x294[gear]` (Viper 5900), down when the gear below would run under 15/16 of its entry. A change opens the
 clutch for PBS `0x354` ticks (3: three ticks without drive) with the throttle cut. Only the automatic's
