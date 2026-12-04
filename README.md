@@ -37,6 +37,7 @@ nfsse-enhanced.
 | `bnk.py` | EA sound banks (SIMDATA/SOUNDBNK/*.BNK): list the slots, export them as WAV |
 | `dash.py` | cockpit archives (SIMDATA/(G)DASH/<car>DH.FSH): export the dashboard art and its animation data |
 | `cfm.py` | car 3D models (SIMDATA/CARFAMS/<car>.CFM): ORIP reader, mesh export |
+| `car_materials.py` | car material maps (not a game format): per-texel classes paint / glass / trim / chrome / rubber / light, heuristic proposal, preview, check |
 
 The modules import each other by their plain names (`import qfs`), so run the tools as scripts (the script's
 folder is then on the import path) or put `nfsse/` on `PYTHONPATH` when importing them from your own code.
@@ -58,6 +59,7 @@ python3 nfsse/dash.py info   <game>/SIMDATA/DASH <car>             # shapes and 
 python3 nfsse/dash.py export <game>/SIMDATA/DASH <out dir> [cars]  # PNG per shape + JSON per car
 python3 nfsse/cfm.py info   <CFM>                                  # header, textures, labels, morphs
 python3 nfsse/cfm.py export <game>/SIMDATA/CARFAMS <out dir> [cars] # mesh JSON + texture PNGs per car
+python3 nfsse/car_materials.py suggest <out dir>/<CAR> <CAR>.json   # material map proposal (see FORMATS.md)
 python3 nfsse/le.py <start>:<end>                                  # disassemble NFS.EXE (hex addresses)
 ```
 
@@ -68,7 +70,7 @@ delete it after switching the EXE.
 ## Requirements
 
 Python 3.9 or newer. `pip install -r requirements.txt`:
-- numpy and Pillow: `fsh`, `fam`, `dash`, `cfm`; numpy also for `qfs.pack` (so for `pbs.py build`),
+- numpy and Pillow: `fsh`, `fam`, `dash`, `cfm`, `car_materials`; numpy also for `qfs.pack` (so for `pbs.py build`),
 - unicorn 2.1.4: `emu`,
 - capstone (optional): only `le.dis()`.
 
