@@ -372,7 +372,7 @@ node index. Node record:
 | `+0x04` | u8 lanes: high nibble left of the centre line, low nibble right | AL1: 1 / 1..2; lane width = whole metres of the right verge / right lanes (table `0x7d15c`) | EXE `0x1c92e` (prop check) |
 | `+0x05` | u8 wall type, high nibble left, low nibble right | 0 = hard wall (crash sound, stronger turn-away) | EXE `0x4036b`, `0x4041a` |
 | `+0x06` | u8 shoulder surface, high nibble left, low nibble right | index into the surface table `0x4cc00`; the files use 0, 1 (TR3 only) and 2 | EXE `0x4030c`, `0x403c3` |
-| `+0x07` | u8 track type / item mode | tunnel 4, 7, 9, 12, 13 (`0x400af`); row of the detail table (EXE.md) | EXE |
+| `+0x07` | u8 track type / item mode | node mode 0–19 (table in EXE.md "Track node modes": 3 normal, 4/7 tunnel, 9 and 12/13 galleries, 5 bridge, 8 canopy, 11 grandstands, 14/15/17/18 sound sources); row of the detail table | EXE |
 | `+0x08` | 3 × i32 position x, y, z; 16.16, metres | x to the right of the start direction, y up, z forward (left-handed); nodes are about 6 m apart | EXE `0x4f57e` |
 | `+0x14` | u16 slope, 14-bit angle | atan(Δy / horizontal distance) to the next node, positive = uphill | EXE `0x4073d`, data |
 | `+0x16` | u16 slant (bank), 14-bit angle | positive = right side lower; 0 at every node of AL1, AL2 and CY1 (others not looked at) | EXE `0x50310` (camera), data |

@@ -167,7 +167,9 @@ the limit (release: 80) and replaces the global depth cull `0x5a00` (`0x66d26`; 
   `draw=32` only patched the track-load site and therefore had no effect.
   See "Draw distance above 28" below.
 - Textured near zone: `cmp`/`mov` at `0x5a502`/`0x5a506` (4 blocks; release: 12).
-- Detail table *data* `0xd284`: 8 track types × 32 dwords, original pattern hi×3, med, lo…;
+- Detail table *data* `0xd284`: 20 rows (one per node mode 0–19, see FORMATS.md TRI node `+0x07`) × 32 dwords,
+  original pattern hi×3, med, lo…; a second table at data `0xdc84` (6 dwords per mode, read at `0x4ff43`) picks
+  the vertex structures for tunnel roofs and galleries (structure numbers up to 29);
   entries 28..31 are 0 (see "Draw distance above 28"). Walls and roadside objects only exist in the
   hi/med variants. `detail=6` → 5 hi + 1 med. Readers at `0x4f73f`, `0x4f851` (`shl 7`).
 - Track vertex buffers `0x57434` (12 B), `0x58c58` (12 B), `0x5a47c` (8 B), 515 entries each, no
@@ -832,7 +834,10 @@ open roads, `[0x5bb80]` = closed track; `[0x5bb88]` = index mask: −1 on open r
 **Engine rpm (`0x3ea98`).** Road rpm `+0x3c5` = `+0x6c` × PBS `0x54` × gear ratio, at least 700. Clutch open:
 rpm falls by PBS `0x358` (half in neutral) towards idle, or rises by throttle × PBS `0x35c` up to redline ×
 pedal/256. In gear it follows the road rpm: falls by PBS `0x360` (1/8 of it while the rear axle is over its
-limit under power), rises by PBS `0x364`. Capped at 11000, which also sets `+0x3f5` (engine blown?).
+limit under power), rises by PBS `0x364`. Capped at 11000, which also sets `+0x3f5`. That field is also the **handbrake**: key bit 8 (`0x489e0`,
+`0x48ad2`) sets it; effect: rear brake force 40, front 0 (`0x40b2b`), lateral cap as with brake > 100
+(`0x40ec7`), bypasses ABS and traction control, cleared in rally mode. Reloaded has no handbrake yet. (Found by
+reading the end-of-road take-over; the rev-limit write is older, so check that both really share the field.)
 
 **Engine force (`0x3ed68`).** Clutch open: 0. Road rpm above engine rpm: drag, (road − engine) × 8 ×
 PBS `0x368` × ratio. Engine rpm above redline × pedal/256: engine braking (PBS `0x368`), at most 16 × v;
@@ -1095,6 +1100,44 @@ Not compared with the running game yet except the bar's positions.
   (`aro1`, `aru1`) are not ported. Where the buffer lands on screen is not traced.
 - **Open:** what the game draws in rows 416–479 below its 640×384 window in the chase views; split times and
   the other race modes.
+
+## Track node modes and the end of the road (ported in nfsse-reloaded `track_modes.gd`, `race_end.gd`)
+
+Static reading of every reader of TRI node byte `+0x07` (nothing run in emulation). No mode changes the
+physics, the walls or the camera; the game uses it for sound, geometry, the mirror background and the crash walls.
+
+| Mode | Meaning (judged from screenshots) |
+|---|---|
+| 3 | normal road; 1 and 16: road with other roadside geometry; 0 and 2: single nodes where those stretches change |
+| 4 / 7 | tunnel (7: CL2) |
+| 9 | gallery with windows (AL3); 12, 13: covered galleries (TR3) |
+| 5 | bridge |
+| 8 | CL3 redwood canopy |
+| 11 | grandstands (TR2) |
+| 14 / 15 | sound source left / right; 17 like 14 near the TR7 start |
+| 18 | bridge plus a sound source on the right (TR6 waterfall) |
+
+- `0x4008c` (car tick, called at `0x416b2`) sets car flags: `+0x4aa` tunnel = modes 4, 7, 9, 12, 13; `+0x4ae` =
+  tunnel or 8 (never read); `+0x4c6` = 5, 18 (bridge); `+0x4ca` = 14, 17 and `+0x4ce` = 15, 18 (roadside sound
+  source, left / right). Only the sound reads them.
+- Drawing (`0x4f736`, `0x4f841`, `0x4ff37`) uses the mode as the row of the detail tables (see Layout).
+- Mirror background `0x5adbc` (from the mirror block `0x5be3e`, uses the mode of camera segment − 3): modes 4/7/9
+  fill grey, 6-bit (32,32,32) at `[0x5d5d4]`; mode 8 dark green (0,32,0) at `[0x5d5b0]`; no horizon in either
+  case; colours by `0x55790` (nearest palette entry; the palette entries were not traced). The main-view horizon
+  `0x4a9d0` has no check: the tunnel roof covers it.
+- Crash mode walls (`0x1d173`, `0x1d293`, `0x1d364`, not ported): barrier + 1.0 m (`[0xa5c8]`) with a fence or in
+  mode 5, otherwise barrier + 3.25 m (`[0xa5cc]`); mode 4 adds a third plane, probably a ceiling.
+
+**Race status and the take-over** (`0x5162c`, read by the input routine `0x10400`). Open road: segment < 12 gives
+status 1 and the car's z is held at ≥ 18 m (`0x516a2`); segment > `[0x5c164]` (= nodes − 181, `0x63959`) gives
+status 2 (finished). A status ≠ 0 hands the car to `0x10180`:
+- Phase 1 (state 1): throttle off, handbrake on, full lock (30 units) for 6 ticks towards the nearer barrier,
+  then full lock the other way.
+- Phase 2 (state 2), once the car is within 11.25° of square to the road: brake 250, steering follows the
+  lateral speed by ±3 units per tick up to about 25, yaw rate −1/8 per tick, car-frame `+0x68` set to 0.
+- Every tick of the take-over: car-frame `+0x60` and `+0x68` lose 1/8.
+- Car fields: `+0x4fa` counter, `+0x4fe` state, `+0x4f6` offset, `+0x502` steering of the take-over.
+Not confirmed by emulation or in the game.
 
 ## Rejected / failed experiments
 
