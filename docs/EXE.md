@@ -417,8 +417,24 @@ values from a text file instead (development leftover).
 **Circuits (ring, `0x4a64c` builds, `0x4ace8` draws).** 32 points on a circle (16 sectors of 22.5°,
 stored twice) around the camera; 7 sectors are drawn, starting from the heading. Each sector shows
 1/8 of the image width, so one image width again covers 180°, whatever its pixel width. With the
-mirror flag every second half circle uses the mirrored texture coordinates (`0x4b20e`). The
-vertical extent of the ring is not worked out.
+mirror flag every second half circle uses the mirrored texture coordinates (`0x4b20e`).
+
+*Vertical placement of the ring* (read from the code, not compared in the game). The ring ignores the
+shape's y centre (header `+0x0a`), unlike the open roads. The texture coordinates (`0x4a741`) use the
+picture rows 1 ... h−2 (h = height). Every ring quad (`0x4ae07` ... `0x4b067`) spans, in the screen space of
+480 lines and turned by the camera roll, from the ring line − (hi − lo) to the ring line + (hi + lo), with
+lo = table `+0x3c` and hi = `+0x40`. The picture therefore always covers 2 × hi = 224 lines, whatever its
+height; the horizon line (the ring line) lies at picture row 1 + (h − 3) × (hi − lo) / (2 × hi), and one
+picture row is 2 × hi / (h − 3) screen lines (480-line units). Values from the table at `0xec5dc`
+(`+0x40` is 112 for all):
+
+| Track | tr1 | tr2 | tr3 | tr4 | tr5 | tr6 | tr7 |
+|---|---|---|---|---|---|---|---|
+| lo (`+0x3c`) | −60 | −80 | −20 | −100 | −50 | −20 | −50 |
+
+Above and below the picture the first and the last pixel colour fill the view as on the open roads
+(`0x4ab18`). nfsse-reloaded (`main.gd`, `HORIZON_RING_LO` / `HORIZON_RING_HI`) uses these values for
+tr1 ... tr7; the picture's y centre from `fam.py horizon` is only right for the open roads.
 
 ## Camera (research, nothing patched)
 
