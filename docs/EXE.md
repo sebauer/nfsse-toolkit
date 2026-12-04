@@ -837,10 +837,10 @@ open roads, `[0x5bb80]` = closed track; `[0x5bb88]` = index mask: −1 on open r
 **Engine rpm (`0x3ea98`).** Road rpm `+0x3c5` = `+0x6c` × PBS `0x54` × gear ratio, at least 700. Clutch open:
 rpm falls by PBS `0x358` (half in neutral) towards idle, or rises by throttle × PBS `0x35c` up to redline ×
 pedal/256. In gear it follows the road rpm: falls by PBS `0x360` (1/8 of it while the rear axle is over its
-limit under power), rises by PBS `0x364`. Capped at 11000, which also sets `+0x3f5`. That field is also the **handbrake**: key bit 8 (`0x489e0`,
-`0x48ad2`) sets it; effect: rear brake force 40, front 0 (`0x40b2b`), lateral cap as with brake > 100
-(`0x40ec7`), bypasses ABS and traction control, cleared in rally mode. Reloaded has no handbrake yet. (Found by
-reading the end-of-road take-over; the rev-limit write is older, so check that both really share the field.)
+limit under power), rises by PBS `0x364`. Capped at 11000, which also sets `+0x3f5` for the rest of that tick. That field is also the **handbrake**
+(confirmed in the emulator): the input routines `0x489e0` / `0x48ad2` copy control word bit `0x8000` into it on
+every input call (other writers: `0x51862` start grid, `0x5d02a` / `0x5d22a` replay and network, `0x5090b` init).
+See "Driving aids and handbrake" below.
 
 **Engine force (`0x3ed68`).** Clutch open: 0. Road rpm above engine rpm: drag, (road − engine) × 8 ×
 PBS `0x368` × ratio. Engine rpm above redline × pedal/256: engine braking (PBS `0x368`), at most 16 × v;
@@ -1000,8 +1000,31 @@ exceeds the rear limit (`0x3f09e`), and from second gear on below 25 m/s at full
 Emulated Viper: 0–60 mph 4.4 s.
 
 Open: the crash mode `0x1cfe0` and the car-against-car impulse `0x2afb8` (not read, not ported), the writer of
-`+0x80` for the player car (prop gate), the yaw controller of the rally mode, ABS and traction control (not ported), the pedal rates (not emulated),
+`+0x80` for the player car (prop gate), the yaw controller of the rally mode, (ABS and traction control: emulated, see "Driving aids and handbrake"), the pedal rates (not emulated),
 (the statistics clock `[0x65c94]` is 1/60 s: +2 per race tick at `0x63551`).
+
+## Driving aids and handbrake (ported in nfsse-reloaded `car_model.gd`, `verify/emu/aids.py`, 14 cases)
+
+- **Options:** `[0x4da57]` gearbox = word `[0x76ca1]`; `[0x4da5b]` traction control (TC) = (word `[0x76ca3]` == 0);
+  `[0x4da5f]` ABS = (word `[0x76cad]` == 0); option values 0 on / 1 off / 2 not available. Menu defaults from
+  `0x73a80` (tables `0x6fa4c` / `0x6fa64`): ABS on, TC off, for cars that have the aid. The loader sets car
+  `+0x492` = ABS option and PBS `0x334` > 0 (`0x51046`), `+0x48e` = TC option and PBS `0x338` > 0 (`0x51083`).
+- **The aids run every 4th tick only:** `+0x4b6` (ABS active) and `+0x4b2` (TC active) become "available" only
+  when the tick flag bit `0x10` is set (race clock % 8 == 0, `0x6348c`; the clock counts 2 per tick) and
+  `+0x3f5` == 0 (`0x409e5`); otherwise they are 0.
+- **Handbrake `+0x3f5`:** `0x40944`: in rally mode the handbrake becomes `+0x3f5` = 0 and brake 250. `0x40b2b`:
+  rear drive 0 and rear brake 40, the front brake unchanged (it also calls the debug routine `0x78c30`, dead
+  because `[0x174f8]` is never 4). `0x3f6fd`: the friction circle scales the forces if handbrake or (brake > 150
+  and no ABS), otherwise it clamps. `0x3f88e`: locked = (brake > 245 and no ABS) or (1.25 × limit < |brake| and
+  (no ABS or handbrake)). `0x40ec2`: brake > 100 or handbrake caps the **longitudinal** force; on TR1 (track number
+  3), segment ≤ `0x61` or ≥ `0x1d1`, the lateral sum is also capped at bmax (`0x40f1d`).
+- **TC:** `0x40a81`: in gear 0 drive × 3/4. `0x40bc0`: |drive| > 7 and pedal > 83 → pedal − 12; pedal < 40 → TC
+  off. `0x3f655`: TC trims the longitudinal force to the friction circle. `0x3fa82`: the wheelspin lateral
+  division by 8 only without TC.
+- **ABS:** `0x40c05`: brake < 40 → ABS off. `0x3fb2c`: ABS active → slide amount 0 in the braking branch.
+  `0x48b23`: with ABS the analog brake sets the pedal directly, without the ramp.
+- **Input every 2nd tick:** the input code and the in-gear rpm run only when tick flag bit 4 is set (clock % 4 == 0,
+  every 2nd tick); the port and the emulation harness run them every tick (open, see the race tick notes).
 
 ## Crash mode (car mode 4; ported in nfsse-reloaded `crash_body.gd`, `verify/emu/crash.py`)
 
