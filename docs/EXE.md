@@ -1216,6 +1216,34 @@ status 2 (finished). A status ≠ 0 hands the car to `0x10180`:
 - Car fields: `+0x4fa` counter, `+0x4fe` state, `+0x4f6` offset, `+0x502` steering of the take-over.
 Not confirmed by emulation or in the game.
 
+### Crash-type one-shots, camera geometry and panning (emulated: `verify/emu/sound.py oneshots`, 400 cases exact)
+
+- **Landing** (slot 37): the only caller of `0x52ea8` is `0x38b44` (inside `0x38808`). It fires on the landing tick
+  after more than 10 ticks in the air (`+0x401` set to −2, +1 gives −1), for the view car `[0x4dd58]` only, as
+  `0x52ea8(-1, type 4, kind 1, |+0x58|)` with distance 1 and angle 0 in every view. `0x52c38` maps type 4 / kind 1
+  to slot 37 whatever the force: no vertical-speed threshold, no volume by impact (the `|vy|` passed is the speed
+  after the landing reset, often 0). Full volume, centred, pitch 64 plus the slot's random detune (±250 cents).
+  Slot 37 is itself one of the crash samples (33..37). Whether this is the "crash sound after a big landing" is
+  not confirmed in the running game.
+- **Slot table `0x52c38`** (force = integer part): type 13 → 32 (shift); 2/9 → 35 (wall); 2/10 → 33 (prop);
+  4/1 → 37; 2/1 → 36 above 80, 34 above 22, 35 above 16, else 33; other types → 36 above 110, 34 above 60, else
+  33; types 12 and 14 → none. Crash mode (`0x1e1e7`): `0x52e40` multiplies the force by 20; type 4 (wheels down) is
+  always slot 37, type 2 picks the slot by impulse × 20 (`0x1e1b0` takes the geometry from car `+0x88`; threshold
+  `[0xa5d4]` = impulse + 0.5, `[0xa5d0]` = 10, counted down by `0x1c878` / `0x1c881`).
+- **Wall** (`0x40509`): cockpit views (`[0x49ecc]` ≤ 1, camera mode `[0x63df4]` ≤ 1) use distance 1 and angle `0xd7`
+  for the right wall (lateral offset > 0), `0x28` for the left; other views use the camera geometry `0x7fb58`.
+  A type-0 wall above 6 m/s across plays slot 35; a wall with fence type ≠ 0 (or below 6 m/s) is silent.
+  **Prop** (`0x1ef72`): camera geometry in every view, within ±9 segments of `[0x49f04]`; slot 33, no force.
+- **Camera geometry `0x7fb58`:** distance = octagon estimate (larger of |dx|, |dz| + 1/4 of the smaller, then the
+  same with |dy|); angle = camera yaw `[0x49f10]` − atan2 (`0x3e7ec`; 0 = +z, positive towards TRI +x); a source left
+  of the camera gets pan 0. Outside views: the engine pans by that angle (`0x537b3`); front and rear squeal and the
+  horn (`0x5316c`, centred below distance 2) too; inside, the front squeal pans by −`+0x411` × 6, the rear is
+  centred (angle `0x80`). The squeal pan sign: the EXE negates `+0x411` (`0x7fd21`).
+- **Track 5 bridges:** the wind code replays slot 33 every tick on bridges (`0x5356d`, volume by speed band, jump
+  table `0x4331c`) and a tunnel slot 80; not ported.
+- Open: the mixer's volume-to-loudness curve (assumed linear), car-to-car sounds (`0x1c769`), the wall trigger
+  `0x404f0` itself (read, not emulated).
+
 ## Rejected / failed experiments
 
 | Idea | Result |
