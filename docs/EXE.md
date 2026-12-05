@@ -9,8 +9,9 @@ release, `NFS_DOS.EXE` on the CD, dated 1996-06-19) and for every change `nfsse/
 |---|---|---|
 | `7d2104a9eae01ca7b74807ab66334e3ce806d7a9ca3057a9f886932533c6f815` | CD `NFS_DOS.EXE` = clean install `NFS.EXE` | English and German installs use the same EXE; language comes from `NFS.CFG` |
 | `86f80829727fd311387a69c55613a3332de4a2df27a350502d9bce1d1011df6a` | an installed copy seen in the wild | differs in one byte: file 0x607e6 (code 0x341e6, video player mode set) `push 0` → `push 8`. Origin unknown. All in-game testing so far used this variant. |
+| `057de87c3b7588dd10d25d34a3c572ecf5980100d71e7efb9ab0638697536186` | DE/EN release (archive.org) | 414 bytes differ from 7d21 (video byte as 7d21), all in the network code, see below. Not tested in game. |
 
-Both are 1,254,591 bytes. Other releases (other languages, re-releases) are untested and
+All three are 1,254,591 bytes. Other releases (other languages, re-releases) are untested and
 are refused by the patcher.
 
 The differing byte is the third argument of the mode-set call `0x84d74(w, h, bpp)` in the video
@@ -18,6 +19,15 @@ player `0x341a4` (320×200). `bpp = 0` means the default, 16 bpp (`0x84df1`), so
 320×200 hicolor; the 86f8 variant asks for 320×200×8, presumably a fix for cards without a
 320×200×16 mode. `patcher.py` sets this byte on the CD EXE before patching, so both variants
 produce byte-identical (tested) executables.
+
+**057d** differs from 7d21 only in the network control-word consumer `0x494d0` (works on network mode `[0x7d136]`)
+and a string. At `0x494ef` `mov dword [edx],0xffff87a0` became `mov dword [edx],0x7a0; or byte [edx+1],0x80` (+4
+bytes); the rest of that function and the next function (`0x49574..0x49676` → `0x49578`, where one `0x87a0`
+became `0x803f`) move by +4 into the padding. Two jumps inside the function (`0x494d7`, `0x494e4`), the fixup
+records of that page (file `0x129b9..0x12a7b`) and the call at `0x4904e` follow the move. The string
+`Keine Verbindung` (file `0xece14`) reads `Verbindung Keine`. `patcher.py` normalises its video byte too
+(sha256 then `45e53d6e…`); the builds then differ from the 86f8 builds in exactly these 414 bytes. Only
+`analog` touches the moved code: its consumer hook sits at `0x49558` instead of `0x49554` (chosen by the bytes).
 
 ## Layout
 
@@ -131,7 +141,7 @@ unchanged. Details, entry format and all patch sites: docstring of `exe.analog_s
 
 - Producer: `0x4e174`/`0x4e1a4` keep the product before the shift, `0x48c10` wraps the reader call, `0x49035`
   stores the entry in a 64-entry ring parallel to the control word ring (same index).
-- Consumer: `0x494d0` clears the current entry, `0x49554` takes the ring entry with the word, `0x48544` jumps to the
+- Consumer: `0x494d0` clears the current entry, `0x49554` (057d: `0x49558`) takes the ring entry with the word, `0x48544` jumps to the
   interpolation (back at `0x4856e`, rate limiter unchanged). Init: `0x47c6d`, `0x6388e`.
 - Replays: with one human, player 1's control word streams (`0x1c20`, `0x5460` in the buffer `[0xf6b98]`) and key
   frames are unused. The recorder (`0x5da42`, `0x5dab1`) stores the 16-bit packed value there and the magic
@@ -1346,6 +1356,81 @@ brackets; none on AL2, AL22, AL3, CL1-3, CY1-3):
 | TR5 | none placed | 12, 39 (no frames in the FAM) |
 | TR6 | 13 water, 4 × 4 (6) | |
 | TR7 | 0 foundry sparks 4 × 7 (13), 29 pouring molten metal 3 × 5 (9), 40 chevron sign with running lights 2 × 18 (25) | |
+
+## Lights in the tracks (research, nothing patched)
+
+The game has **no lighting**: everything is drawn unlit. No light, headlight, darkening or lit-patch effect is
+documented in the EXE. The node mode of a tunnel (4, 7, 9, 12, 13, byte +7 of a TRI node, see FORMATS.md "TRI track files") only drives sound, the
+roof structure, the rear-view mirror fill (grey for 4/7/9, dark green for 8) and the crash walls. All light is
+**painted**: (a) lamp fixtures and glow halos in the tunnel ceiling / wall terrain textures, (b) bright light pools
+painted into tunnel road textures, (c) roadside sprites (street lamps, fire, neon, flashers), some animated
+(`0x595f6`, global 60 Hz race clock, frame = clock // delay % frames). Car lights: the tail light palette entry
+changes with the brake (`0x66921`), the police lights toggle every 15 ticks (`0x66971`); there are no headlights.
+Time of day lives only in the texture variants T/M/R (NTRACKFM) and the horizon. Colours below are from the 001/R
+variant (T and M not sampled). Source: TRI files and `ETRACKFM/*_001.FAM` read with `tri.py`, `fam.py`, `fsh.py`;
+lamp positions inside tunnels were computed from the UVs of the converted track model. [s]
+
+**Tunnel lamps are texture tiles.** A terrain chunk is 4 nodes, its strips run u = 0..2 along the road, so one
+texture tile covers **2 nodes (about 12 m)** and a lamp painted once in a tile repeats every 2 nodes. Strips
+k = 0..9 across the road: 0 / 9 ceiling or top, 1 / 8 upper wall, 2 / 7 lower wall or shoulder, 3..6 road. Lateral
+values are metres along the node's right vector, heights metres above the node; on the CY tracks the node lies at
+one road edge.
+
+| Track | Tunnel nodes | Lamps | Light colour (estimate) |
+|---|---|---|---|
+| CY1 | 1064-1171 | round ceiling lamp (texture 12/C000), 2 rows (lateral -1.3 / +10.4, h 8.0 m), 108 | cold / neutral white (255,250,240) |
+| CY2 | 592-767 | fixture on the ceiling edges (12/B000), lateral -1.6 / +18.2, h 7.9 m, 176 | warm white (255,235,190) |
+| CY3 | 276-483, 1596-1843 | transverse light band in the ceiling centre (6/C000, h 7.7-8.0 m), 456; pairs of small lamps on the lower wall (6/B000, h 1.2-2.7 m), 416 (not in the gaps 7/B000 = vent) | sodium: band (255,200,130), wall dots (250,160,70) |
+| TR3 | 76-107, 328-351 | brass wall lamp above each window (06B0 left, 07A0 right, h 6.7-10.1 m), 28 + 28 | warm incandescent (255,230,160) |
+| TR3 | 492-519 (barn) | no texture lamps; prop slot 34 (truss with one hanging bulb, 15 x 5 m), 6 placed every 4 nodes, lateral -2.4 | warm white (255,245,210) |
+| TR4 | 1016-1023 + 0-15 (wraps), 88-91 | 2 x 2 amber ceiling bars per tile (06C0, h 6.1-7.4 m, lateral about ±4; 09C0 at 88-91, h 14-16 m) | sodium orange (255,160,40), the strongest |
+| TR6 | 201-324 of the mine 199-546 | barred lamp on the upper wall (09B0, h 7.8-15.5 m, lateral about ±8.5), 124; nodes 325-546 are dark rock | cold cyan (110,235,255) |
+
+**Tunnels without lamps** (nothing painted): AL1, AL3 (the gallery 1488-1559 / 1680-1691 has open windows, so
+daylight), CL2, the short CY tunnels, TR1, TR2, TR5, TR6 from node 325, TR7 (it looks like a garage: only reflector
+studs in the road, brick pillars and signs; no fixture found). Roads with painted light pools: CY1, CY2, CY3, TR4,
+and the AL3 gallery (window light).
+
+**Roadside lamp sprites.** A bitmap prop is a vertical quad centred on its foot point, its width along the node's
+right vector (rotation 0: u = 0 at lateral -W/2, u = 1 at +W/2; rotation 128 mirrors it). For the curved street
+lamps the pole is at the left sprite edge and the head at u about 0.85: **head = foot + (u_head - 0.5) × W across
+the road**, height (1 - v_head) × H; left-side lamps use rotation 0, right-side ones 128, so the arm always points
+to the road.
+
+| Track | Slot | What | Placed | Head | Light |
+|---|---|---|---|---|---|
+| CL1 | 10 | curved street lamp, 7 x 10 m | 42, left | +2.9 m towards the road, 9.5 m high | amber, sodium |
+| CY1 / CY2 / CY3 | 10 / 7 / 7 | curved street lamp, 4 x 9 m | 174 / 172 / 163, about every 10 nodes | +1.4 m towards the road, 8.4 m high | amber, sodium |
+| TR2 | 5 | floodlight mast, 4 x 15 m | 38 | centred, 13.7 m | white |
+| TR3 | 33 | lantern post, 1 x 8 m | 19 | centred, 7.2 m | warm |
+| TR4 | 19 | globe lamp post, 3 x 17 m | 4 (start / finish) | centred, about 16 m | warm white |
+| TR7 | 28 | curved street lamp, 5 x 14 m | 79, every 5 nodes | +1.7 m towards the road, 12.1 m | dim amber |
+| TR7 | 22 | steel truss with 2 hanging lamps, 100 x 10 m | 6, left | at u 0.33 and 0.75, about 0.6 m above the foot | white |
+
+No street lamps on AL1, AL2, AL3, CL2, CL3, TR1, TR5, TR6 (the thin posts on AL2 / CL3 and the plain poles or
+truss towers elsewhere have no lamp head).
+
+**Fire, glow and flashing sprites** (animation = frames × delay in 1/60 s):
+
+| Track | Slot | What | Placed | Animation | Light |
+|---|---|---|---|---|---|
+| TR4 | 29-33 | **burning oil barrels**, 1.5 x 3 m, flame top about 2.3 m, the only fire barrels in the game | 98, nodes 440-832, both sides, about every 2 nodes | 5 × 16, 5 flame shapes (flickers) | white core, orange-yellow |
+| TR4 | 26-27 | barrier with two alternating flashers | 6 | 2 × 10 | yellow-white |
+| TR4 | 6-7 / 9-10 | blinking light, white (15 Hz) / aircraft warning, red (10 Hz) | 20 / 2 | 2 × 2 / 2 × 3, on-off | white / red |
+| TR4 | 1, 12, 17, 20, 23, 44 | neon signs and strips, light arch | 1-7 each | 2-5 frames, colour cycling | magenta, cyan, red, blue |
+| TR4 | 11 | lit facade (windows) at the tunnel portal | 6, nodes 1020-1024 | static | yellow-white |
+| TR7 | 0-3 | foundry sparks, 5 x 5 m | 13 | 4 × 7 | yellow |
+| TR7 | 29-31 | pouring molten metal, 2 x 18 m | 9 | 3 × 5 | white-yellow |
+| TR7 | 32 | **foundry ladle with glowing molten metal**, 11 x 20 m, hangs from the crane; glow at u 0.76, v 0.79 (+4.1 m, 4.2 m high) | 9, left | static | white-orange |
+| TR7 | 39 | furnace glow behind a steel frame, 62 x 45 m | 1 (node 60) | static | orange (218,137,28) |
+| TR7 | 40-41 | chevron sign with running lights | 25 | 2 × 18 | white |
+| AL1 | 19-21 | steam locomotive with flickering headlight | 1, node 1836 (inside the second tunnel) | 3 × 15 | yellow-white, +2.2 m, 2.6 m high |
+
+No torches, braziers or cauldrons exist in any of the 16 FAMs; fire only on TR4 (barrels) and TR7 (foundry).
+
+Open: the grey bar in CY1 12/B000 (ledge or light, taken as no light); the green squares on CY3 (slot 4, maybe exit
+signs); colours of the T and M variants; which description places the 3D models with lamp textures (TR4 model 3, TR7
+model 4); whether the road JSON of `tri.py` should export the prop description index (today only the type).
 
 ## Rejected / failed experiments
 
