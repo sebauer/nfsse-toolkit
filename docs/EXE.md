@@ -453,7 +453,8 @@ the table (`+0x80`), so these were very likely painted to be mirrored too. But t
 only (the T variant does not select another entry), its mirror flag is 0 for cl3, tr1 and tr2, and no mirroring is
 found yet on the open-road path (`0x4a8b4`, scroll position modulo the width) or in the ring's texture coordinates
 for these tracks (`0x4b20e`). Not checked in the game. nfsse-reloaded mirrors them by an override table
-(`main.gd` `HORIZON_MIRROR`, panel "Horizon mirror" / `--horizonmirror=auto|on|off`).
+(`main.gd` `HORIZON_MIRROR`, panel "Horizon mirror" / `--horizonmirror=auto|on|off`); it also mirrors tr6's `T01`
+picture (no half sun, a sunset glow in the middle; the author's choice, so the plain seam at the edges closes).
 
 Scaling with the resolution. The quad offsets are scaled at `0x4adeb` ... `0x4ae2b` by view record `+4` × record
 width / screen width `[0x63e30]` (16.16), which is 1 for the full views at 640×480 (record 3: 640 / 640). The
