@@ -67,13 +67,24 @@ other without padding) with four parts:
 | 2 | FSH with `!pal` (`0x22`) and `horz`, the horizon (see below) |
 | 3 | `wwww` with a small 3D object (`ORIP`) and its textures |
 
-The `T`/`M`/`R` variants differ in colours; `ETRACKFM` is close to `R` except for some signs.
+Which FAM the game loads (`0x6007b`...`0x600e6`, read by hand): `M01` when the mirror cheat SKCART is on
+(`[0x4dd28]`, mirrored track: signs and texts are mirrored, otherwise = `001`); `R01` when the rally cheat
+EARALLYE is on (`[0x4dd2c]`) and the track is not number 3 (tr1): road textures without centre and edge lines
+(TR2 also without the finish chequers), sprites and horizon = `001`; `T01` when `[0x4c340]` != 1, a per-track
+switch of the track menu (`0x77256`, table `[0x4dd30 + 4 x track]`, forced to 1 by either cheat): an evening /
+weather variant (AL, CL, CY, TR6 sunset; TR1, TR2, TR3, TR7 overcast / storm) that changes the horizon, the
+scenery backdrops, some sprites and tunnel lamps (TR6 warm white instead of blue) but hardly darkens the track
+textures (mean +-1); otherwise `ETRACKFM/<track>_001.FAM` (`GTRACKFM` German signs). Not every track has every
+variant (TR4: M, R; TR5: M only; TR7 T = 001 except horizon and sprite 3900); `TR8_R01` is a moon track (earth in
+the horizon) without a TRI. Only `001` carries the mip levels (`?001`...`?007`). Structural differences: TR4
+`GA00` missing in M and R, TR4 R `02A0` 102x204; TR7 T sprite 3900 180x57; T horizons differ in size on AL1, CL2,
+CY1, CY2, TR3 (456x122 instead of 940x250); CY2 T/M/R lack the 3D textures `left`/`rite`, TR1 R lacks `cutp`. [s]
 Object sprites use index 255 as transparent. Their palette is found in one of three places: a
 `0x22` attachment behind the shape, listed `!pal`/`!PAL` shapes (`0x24`), or an unlisted `0x22`
 block between the directory and the first shape.
 The slot is the one of the TRI prop description (`+0x02` / 4); an animated description (flag bit 2) shows the
 slots slot ... slot + frames − 1 in turn (EXE.md "Animated props"). `python3 nfsse/fam.py anim <TRI> <FAM> <dir>`
-exports them; the converter's glb only has the first. Its textures match the `R01` / `001` variant (frame 0 within
+exports them; the converter's glb only has the first. Its textures match the `001` variant (and `R01` outside the road lines) (frame 0 within
 3 of 255 per channel; transparent pixels black).
 
 The horizon `horz` is an 8-bit shape (`0x7b`): 640 pixels wide and 97 to 130 high on the open roads,

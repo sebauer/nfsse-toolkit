@@ -1366,8 +1366,9 @@ roof structure, the rear-view mirror fill (grey for 4/7/9, dark green for 8) and
 painted into tunnel road textures, (c) roadside sprites (street lamps, fire, neon, flashers), some animated
 (`0x595f6`, global 60 Hz race clock, frame = clock // delay % frames). Car lights: the tail light palette entry
 changes with the brake (`0x66921`), the police lights toggle every 15 ticks (`0x66971`); there are no headlights.
-Time of day lives only in the texture variants T/M/R (NTRACKFM) and the horizon. Colours below are from the 001/R
-variant (T and M not sampled). Source: TRI files and `ETRACKFM/*_001.FAM` read with `tri.py`, `fam.py`, `fsh.py`;
+The game has no day/night lighting; the evening / weather look is the `T01` texture variant (horizon, backdrops,
+some sprites; M = mirror cheat, R = rally cheat, FORMATS.md "Track texture families"). Colours below are from the
+001 variant (T not sampled; TR6 T has warm white tunnel lamps instead of blue). Source: TRI files and `ETRACKFM/*_001.FAM` read with `tri.py`, `fam.py`, `fsh.py`;
 lamp positions inside tunnels were computed from the UVs of the converted track model. [s]
 
 **Tunnel lamps are texture tiles.** A terrain chunk is 4 nodes, its strips run u = 0..2 along the road, so one
