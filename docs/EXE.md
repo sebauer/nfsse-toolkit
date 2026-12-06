@@ -446,6 +446,15 @@ Above and below the picture the first and the last pixel colour fill the view as
 (`0x4ab18`). nfsse-reloaded (`main.gd`, `HORIZON_RING_LO` / `HORIZON_RING_HI`) uses these values for
 tr1 ... tr7; the picture's y centre from `fam.py horizon` is only right for the open roads.
 
+*Open question: mirrored T horizons.* The `T01` pictures (evening / weather variant) of cl3, tr1 and tr2 have half a
+sun cut exactly at the left edge (x = 0): drawn as a plain repeat, half a disc sits at the seam; mirrored, the two
+halves meet as one whole sun at heading 0. tr5's standard picture has the same half sun at x = 0 and is mirrored by
+the table (`+0x80`), so these were very likely painted to be mirrored too. But the table is picked by the track name
+only (the T variant does not select another entry), its mirror flag is 0 for cl3, tr1 and tr2, and no mirroring is
+found yet on the open-road path (`0x4a8b4`, scroll position modulo the width) or in the ring's texture coordinates
+for these tracks (`0x4b20e`). Not checked in the game. nfsse-reloaded mirrors them by an override table
+(`main.gd` `HORIZON_MIRROR`, panel "Horizon mirror" / `--horizonmirror=auto|on|off`).
+
 Scaling with the resolution. The quad offsets are scaled at `0x4adeb` ... `0x4ae2b` by view record `+4` × record
 width / screen width `[0x63e30]` (16.16), which is 1 for the full views at 640×480 (record 3: 640 / 640). The
 projection works in whole pixels (`[0x1456c]` = 0). The ring points (`0x4a64c`) lie at table `+0x04` = 0 height with
