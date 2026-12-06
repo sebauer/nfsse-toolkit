@@ -81,7 +81,26 @@ the horizon) without a TRI. Only `001` carries the mip levels (`?001`...`?007`).
 CY1, CY2, TR3 (456x122 instead of 940x250); CY2 T/M/R lack the 3D textures `left`/`rite`, TR1 R lacks `cutp`. [s]
 Object sprites use index 255 as transparent. Their palette is found in one of three places: a
 `0x22` attachment behind the shape, listed `!pal`/`!PAL` shapes (`0x24`), or an unlisted `0x22`
-block between the directory and the first shape.
+block between the directory and the first shape (CL1: after 1 or 2 pad bytes `0xff`/`0x7f`). A few shapes have
+none of these (CL1 part 0 entry 6 `B000`). Some next-attachment pointers are garbage (TR4 part 3 `frn1` points
+behind the end of the file; TR2 `001` `ga00`'s attached palette is wrong, its listed `!pal` is right): `fsh.image`
+follows the chain only inside the FSH.
+
+**Textures by glb material name.** AndyGura's converter (tailslab) names the materials of its track model after
+the FAM position: part 0 `background/<entry>/<shape>`, part 1 `foreground/<entry>/<shape>`, part 3
+`props/<entry>/0/assets/<shape>` (the 3D object's FSH is entry 1 of its `wwww`); shape names lose their trailing
+spaces (`top ` -> `top`). `python3 nfsse/fam.py textures <FAM> <dir>` writes every 8-bit shape of parts 0, 1, 3 as
+`<dir>/<material with / -> _>.png` plus `<dir>/map.json` (material -> file, size, FAM path), so a `T01`/`R01`/`M01`
+variant can replace the `001` textures of the converter's glb by name. Decoding as the converter: 6-bit palette
+values × 4 (not × 255/63, which `horizon`, `anim` and the other tools keep), transparent texels (index 255) black;
+palette = the attachment chain, else a listed `!pal`/`!PAL`, else the FAM's default palette (the one of the first
+shape of part 0; the converter ignores the unlisted `0x22` blocks of CL1, whose colours differ by a few steps). A
+name that occurs twice in one FSH (CL2 part 0 `A004`, a mislabelled mip level) keeps the first; later ones get
+`@<shape index>`. `python3 nfsse/fam.py texcheck <001 FAM> <glb>` compares the export with the glb's embedded
+textures: all 17 track models of the English install are pixel-identical (RGB where opaque, same alpha mask) except
+TR2 `background/0/ga00`, where the converter took the listed `!pal` instead of the broken attachment (the `T01`,
+`R01` and `M01` `ga00` are fine with either). Variants lack some entries (see above): a user of the export keeps the
+`001` texture for a material the variant does not have.
 The slot is the one of the TRI prop description (`+0x02` / 4); an animated description (flag bit 2) shows the
 slots slot ... slot + frames − 1 in turn (EXE.md "Animated props"). `python3 nfsse/fam.py anim <TRI> <FAM> <dir>`
 exports them; the converter's glb only has the first. Its textures match the `001` variant (and `R01` outside the road lines) (frame 0 within

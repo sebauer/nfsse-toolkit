@@ -33,7 +33,7 @@ nfsse-enhanced.
 | `fsh.py` | FSH archive helpers: parse, palettes, images, quantisation, rebuild |
 | `pbs.py` | PBS car specs (SIMDATA/CARSPECS/*.PBS): decode, field map, JSON export and rebuild |
 | `tri.py` | TRI track files (SIMDATA/MISC/<track>.TRI): reader for the "virtual road", JSON export |
-| `fam.py` | track texture families (SIMDATA/?TRACKFM/<track>_*.FAM): container reader, horizon export |
+| `fam.py` | track texture families (SIMDATA/?TRACKFM/<track>_*.FAM): container reader, horizon, texture (by glb material name) and animated-prop export |
 | `bnk.py` | EA sound banks (SIMDATA/SOUNDBNK/*.BNK): list the slots, export them as WAV |
 | `dash.py` | cockpit archives (SIMDATA/(G)DASH/<car>DH.FSH): export the dashboard art and its animation data |
 | `cfm.py` | car 3D models (SIMDATA/CARFAMS/<car>.CFM): ORIP reader, mesh export |
@@ -53,6 +53,8 @@ python3 nfsse/tri.py export <game>/SIMDATA/MISC/AL1.TRI <out.json> # virtual roa
 python3 nfsse/tri.py info   <game>/SIMDATA/MISC/AL1.TRI            # header and value statistics
 python3 nfsse/fam.py horizon <game>/SIMDATA/NTRACKFM/AL1_T01.FAM <out.png>  # horizon PNG + JSON
 python3 nfsse/fam.py info    <track.FAM>                           # parts and the horizon shape
+python3 nfsse/fam.py textures <track.FAM> <out dir>                # every texture by glb material name + map.json
+python3 nfsse/fam.py texcheck <track 001.FAM> <track.glb>          # export == the converter glb's textures?
 python3 nfsse/bnk.py info   <file.BNK | dir>                       # slots, formats, loops
 python3 nfsse/bnk.py export <file.BNK | dir> <out dir>             # WAV per slot + JSON per bank
 python3 nfsse/dash.py info   <game>/SIMDATA/DASH <car>             # shapes and point lists

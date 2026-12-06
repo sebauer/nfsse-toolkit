@@ -1,4 +1,4 @@
-"""Track texture families (SIMDATA/?TRACKFM/<track>_*.FAM): container reader, horizon export.
+"""Track texture families (SIMDATA/?TRACKFM/<track>_*.FAM): container reader, horizon, texture and anim export.
 
 A FAM is a 'wwww' container (count u32, absolute u32 offsets) of four parts; part 2 is an FSH with
 '!pal' and 'horz', the horizon picture (8-bit, 640 wide on the open roads). Format: docs/FORMATS.md "Track texture
@@ -12,6 +12,12 @@ families"; how the game draws the horizon: docs/EXE.md "Horizon".
                                                  frames of the animated props (TRI description flag bit 2) as
                                                  <dir>/<T>_anim_<slot>.png plus <T>_anim.json (NFSSE Reloaded's
                                                  tracks/<T>/; docs/EXE.md "Animated props")
+  python3 fam.py textures <track.FAM> <dir>      every texture of parts 0, 1, 3 as <dir>/<material>.png under the
+                                                 converter's glb material name ('/' -> '_') plus <dir>/map.json; this
+                                                 is how a T01 / R01 / M01 variant replaces the 001 textures of the glb
+  python3 fam.py texcheck <track.FAM> <track.glb>
+                                                 compare the FAM's textures with those embedded in the converter's glb
+                                                 (001 must reproduce them); exit 1 on a difference
 
 The JSON holds: horizon_row = the image row that lies on the true horizon (the shape's y centre,
 header +0x0a; the game puts this row on the projected horizon line, EXE 0x4a91e), span_deg = the
@@ -68,19 +74,123 @@ def objects(d):
             if '0000' in sh: out[k]=(d,sh['0000'],e)
     return out
 
+def unlisted_palette(d,base,o,x4=False):
+    """the unlisted 0x22 palette block between an FSH's directory and its first shape (o), after 0 ... 3 pad bytes
+    0xff / 0x7f (CL1 objects), or None"""
+    n=struct.unpack_from('<I',d,base+8)[0]; p=base+16+8*n
+    while p<o and d[p] in (0xff,0x7f): p+=1
+    return fsh.palblock(d,p,x4) if p<o and d[p]==0x22 else None
+
+def shape_rgba(d,o,base,end=None,x4=False,fallback=None,with_pal=False):
+    """RGBA array of an 8-bit shape (index 255 transparent, its colour black). Palette: the shape's attachment chain
+    (inside the FSH: base ... end), a listed '!pal'/'!PAL', else `fallback` if given (textures(): the FAM's default
+    palette), else an unlisted 0x22 block behind the directory. with_pal: (rgba, palette)."""
+    try: _img,px,pal=fsh.image(d,o,base,end,x4)
+    except TypeError:                                 # fsh.image found no palette
+        pal=fallback if fallback is not None else unlisted_palette(d,base,o,x4)
+        assert pal is not None,'no palette for the shape at 0x%x'%o
+        w,h=struct.unpack_from('<2H',d,o+4)
+        px=np.frombuffer(d,np.uint8,w*h,o+16).reshape(h,w)
+    rgba=np.zeros(px.shape+(4,),np.uint8); rgba[...,:3]=pal[px]; rgba[...,3]=np.where(px==255,0,255)
+    rgba[rgba[...,3]==0,:3]=0
+    return (rgba,pal) if with_pal else rgba
+
 def object_image(d,o,base):
     """RGBA PIL image of an object sprite (index 255 transparent). The palette: an attached 0x22 block, a
-    listed '!pal'/'!PAL', or else an unlisted 0x22 block right behind the FSH directory (FORMATS.md).
-    Transparent pixels are black, as in the converter's glb (their palette colour would bleed into the mipmaps)."""
-    try: rgba=np.array(fsh.image(d,o,base)[0])
-    except TypeError:                                 # fsh.image found no palette
-        n=struct.unpack_from('<I',d,base+8)[0]; p=base+16+8*n
-        assert d[p]==0x22,hex(d[p])
-        w,h=struct.unpack_from('<2H',d,o+4)
-        px=np.frombuffer(d,np.uint8,w*h,o+16).reshape(h,w); pal=fsh.palblock(d,p)
-        rgba=np.zeros((h,w,4),np.uint8); rgba[...,:3]=pal[px]; rgba[...,3]=np.where(px==255,0,255)
-    rgba[rgba[...,3]==0,:3]=0
-    return Image.fromarray(rgba)
+    listed '!pal'/'!PAL', or else an unlisted 0x22 block right behind the FSH directory, after a few pad bytes (CL1;
+    FORMATS.md). Transparent pixels are black, as in the converter's glb (their palette colour would bleed into the
+    mipmaps). Palette scale x 255/63 (the horizon and anim exports keep it; textures() uses the converter's x 4)."""
+    return Image.fromarray(shape_rgba(d,o,base))
+
+# glb material name prefix per FAM part, as AndyGura's converter names them (tailslab -> OBJ -> Blender -> glb)
+TEXTURE_PARTS={0:'background',1:'foreground',3:'props'}
+
+def entries(d,b,end):
+    """[(start, end)] of the entries of the 'wwww' at b (end = the container's end); empty entries left out"""
+    assert d[b:b+4]==b'wwww',d[b:b+4]
+    n=struct.unpack_from('<I',d,b+4)[0]; o=[b+x for x in struct.unpack_from('<%dI'%n,d,b+8)]
+    out=[]
+    for i in range(n):
+        if o[i]<=b or o[i]>=end: out.append(None); continue
+        out.append((o[i],min([x for x in o[i+1:] if x>o[i]]+[end])))
+    return out
+
+def textures(d,x4=True):
+    """every 8-bit texture of parts 0, 1 and 3 under the converter's glb material name -> (RGBA array, FAM path):
+    part 0 'background/<entry>/<shape>', part 1 'foreground/<entry>/<shape>', part 3 'props/<entry>/0/assets/<shape>'
+    (the FSH of a 3D object is entry 1 of its 'wwww'). Shape names without trailing spaces ('top ' -> 'top'); a
+    name that occurs twice in one FSH (CL2 part 0 'A004', a mislabelled mip level) keeps the first, the later ones get
+    '@<shape index>'. A shape without an attached or listed palette takes the FAM's default palette, the one of the
+    first shape of part 0 (as the converter; it ignores the unlisted 0x22 block of the CL1 objects, whose colours
+    differ by a few steps, and CL1 part 0 entry 6 'B000' has no palette at all). Palette x 4 (x4=True) as the
+    converter, so 001 reproduces the glb's textures."""
+    d,offs=parts(d); out={}
+    e0=entries(d,offs[0],offs[1])[0]
+    o0=next(o for _nm,o in fsh.parse(d,e0[0]) if d[o]==0x7b)
+    default=shape_rgba(d,o0,e0[0],e0[1],x4,with_pal=True)[1]
+    def fshdir(b,end,name,path):
+        if d[b:b+4]!=b'SHPI': return
+        for i,(nm,o) in enumerate(fsh.parse(d,b)):
+            if d[o]!=0x7b: continue                  # palettes (0x22, 0x24)
+            k=name+'/'+nm.decode('latin1').rstrip(' \0')
+            if k in out: k+='@%d'%i
+            out[k]=(shape_rgba(d,o,b,end,x4,default),'%s:%s'%(path,nm.decode('latin1')))
+    for p,pre in TEXTURE_PARTS.items():
+        for i,e in enumerate(entries(d,offs[p],offs[p+1])):
+            if e is None: continue
+            if p==3:
+                sub=entries(d,e[0],e[1]) if d[e[0]:e[0]+4]==b'wwww' else []
+                if len(sub)>1 and sub[1]: fshdir(sub[1][0],sub[1][1],'%s/%d/0/assets'%(pre,i),'p3/%d/1'%i)
+            else: fshdir(e[0],e[1],'%s/%d'%(pre,i),'p%d/%d'%(p,i))
+    return out
+
+def texture_file(name):
+    """PNG file name of a glb material name: '/' -> '_' (background/1/A000 -> background_1_A000.png)"""
+    return name.replace('/','_')+'.png'
+
+def textures_export(fam_path,out_dir):
+    """every texture as <out_dir>/<texture_file>.png plus <out_dir>/map.json {source, palette, textures: {material
+    name: {file, size, fam}}}. Returns (map.json path, map)."""
+    tx=textures(open(fam_path,'rb').read()); os.makedirs(out_dir,exist_ok=True)
+    files={}; js={'source':os.path.basename(fam_path).upper(),'palette':'6-bit x 4 (as the converter)',
+                 'transparent':'palette index 255: alpha 0, colour black','textures':{}}
+    for k,(a,src) in sorted(tx.items()):
+        fn=texture_file(k)
+        assert fn.lower() not in files,(k,files.get(fn.lower()))   # case-insensitive file systems
+        files[fn.lower()]=k
+        Image.fromarray(a).save(os.path.join(out_dir,fn))
+        js['textures'][k]={'file':fn,'size':[a.shape[1],a.shape[0]],'fam':src}
+    jp=os.path.join(out_dir,'map.json'); json.dump(js,open(jp,'w'),indent=1)
+    return jp,js
+
+def glb_textures(glb_path):
+    """{material name: RGBA array} of the base colour textures embedded in a glb (the converter's track model)"""
+    import io
+    d=open(glb_path,'rb').read(); n=struct.unpack_from('<I',d,12)[0]; j=json.loads(d[20:20+n]); b0=20+n+8
+    out={}
+    for m in j.get('materials',[]):
+        ti=m.get('pbrMetallicRoughness',{}).get('baseColorTexture',{}).get('index')
+        if ti is None: continue
+        bv=j['bufferViews'][j['images'][j['textures'][ti]['source']]['bufferView']]; o=b0+bv.get('byteOffset',0)
+        out[m['name']]=np.array(Image.open(io.BytesIO(d[o:o+bv['byteLength']])).convert('RGBA'))
+    return out
+
+def textures_check(fam_path,glb_path):
+    """compare textures() of a FAM (the converter's 001) with a glb's embedded textures. -> dict: same (pixel
+    identical, RGB compared where opaque), differ [(name, max, mean, pixels)], alpha [names with another
+    transparency mask], size [(name, fam w x h, glb w x h)], missing [glb materials the FAM has no texture for]"""
+    tx=textures(open(fam_path,'rb').read()); g=glb_textures(glb_path)
+    r={'same':[],'differ':[],'alpha':[],'size':[],'missing':[],'glb':len(g),'fam':len(tx)}
+    for k,ga in sorted(g.items()):
+        if k not in tx: r['missing'].append(k); continue
+        a=tx[k][0]
+        if a.shape!=ga.shape: r['size'].append((k,a.shape[1::-1],ga.shape[1::-1])); continue
+        op=a[...,3]>0
+        if (op!=(ga[...,3]>0)).any(): r['alpha'].append(k)
+        dd=np.abs(a[...,:3].astype(int)-ga[...,:3].astype(int))[op&(ga[...,3]>0)]
+        if dd.size==0 or dd.max()==0: r['same'].append(k)
+        else: r['differ'].append((k,int(dd.max()),round(float(dd.mean()),2),int((dd.max(1)>0).sum())))
+    return r
 
 def animated(t):
     """animated prop descriptions of a parsed TRI (tri.parse; flag bit 2): list of {descr, type, texture,
@@ -122,6 +232,19 @@ def main(a):
                 e['descr'],e['texture'],e['frames'],e['delay'],e['delay']/60,e['width'],e['height'],len(e['props']),
                 ' '.join(f or '-' for f in e['files'])))
         print(jp,len(js['anim']),'animated descriptions')
+    elif len(a)>=3 and a[0]=='textures':
+        jp,js=textures_export(a[1],a[2])
+        print(jp,len(js['textures']),'textures')
+    elif len(a)>=3 and a[0]=='texcheck':
+        r=textures_check(a[1],a[2])
+        print('%s: glb %d materials, FAM %d textures: %d pixel-identical, %d differ, %d other alpha, %d other size, '
+              '%d not in the FAM'%(os.path.basename(a[2]),r['glb'],r['fam'],len(r['same']),len(r['differ']),
+                                   len(r['alpha']),len(r['size']),len(r['missing'])))
+        for x in r['differ']: print('  differ  %s max %d mean %.2f, %d px'%x)
+        for x in r['alpha']: print('  alpha   %s'%x)
+        for x in r['size']: print('  size    %s FAM %s glb %s'%x)
+        for x in r['missing']: print('  missing %s'%x)
+        sys.exit(1 if r['differ'] or r['alpha'] or r['size'] else 0)
     elif len(a)>=2 and a[0]=='objects':
         for s,(d,o,b) in sorted(objects(open(a[1],'rb').read()).items()):
             print(' slot %2d  %3d x %3d'%((s,)+struct.unpack_from('<2H',d,o+4)))
