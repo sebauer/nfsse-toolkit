@@ -595,8 +595,9 @@ Marks: **[c]** confirmed (checked against the data), **[s]** static reading, **[
    (`[0x4b8d0]`, `0x815e4`). [s]
 2. Mirror (`0x31916` → `0x5b040`): blits the buffer `[0x1457c]` to p0 if `[0x63e08]`. [s]
 3. Tach face (`0x81230`), speedo face (`0x81580` for type 0xb), needles (`0x2fc40`), the wheel's tach/speedo
-   frames (`0x81580`), gear lever (`0x2e4f0`), lights (`0x30214`). Then `0x2f644`/`0x30d8c`: key toggles and
-   text, not ported. [s]
+   frames (`0x81580`), gear lever (`0x2e4f0`), lights (`0x30214`). Then `0x2f644` (key toggles: F7, F8, F9, map
+   key) and `0x30d8c` (bar values), then the map buffer at (518, 304) while the map is on (see "Game HUD", Map;
+   the cockpit's map background is the darkened dashboard crop of `0x30094`). [s]
 
 **Needles `0x2fc40`.** [s]
 
@@ -612,7 +613,7 @@ Marks: **[c]** confirmed (checked against the data), **[s]** static reading, **[
   high res x 0x131, y 0x16d, step 9; type 0xb at x 0xb0, y 0xeb, step 14. [s; the type-0xb position matches
   the `sped` art, c]
 
-**Gear lever `0x2e4f0`.** Runs only while the counter car `+0x421` > 0 (16 at a shift; `[0xa800]`, the other
+**Gear lever `0x2e4f0`.** Returns at once while the map is on (`[0x4b988]`, `0x2e522`). Runs only while the counter car `+0x421` > 0 (16 at a shift; `[0xa800]`, the other
 condition, is always 0). Otherwise `gbak` restores the art (`gbak` is identical to that crop of `dash`, c).
 Knob position by counter: ≥ 14 at the old gear (`+0x41d`, set to the previous gear at `0x40c55`); 13 at the old
 gear's column in the neutral row; 12 at the new gear's column in the neutral row (waits there while the clutch
@@ -1255,11 +1256,40 @@ Not compared with the running game yet except the bar's positions.
   rpm clamped to redline + 980 (PBS `0x0ac`); tip at 3/4 of the half size of `tach` from its centre (`0x5f3cf`),
   the needle from the tip to a quarter of the way to the centre, three 1-pixel lines (+0, +x, +y), colour =
   palette nearest to VGA (63, 0, 0) (`0x55abf`).
-- **Map** (`0x31cb4`, board `mpbd` outside the cockpit view, road lines `0x32074`): heading-up around the node of
-  the car's segment (node angle `+0x16`), 1 pixel per 8 track units (positions >> 19), every 16th node joined
+- **Map** (`0x31cb4`, road lines `0x32074`): heading-up around the node of the car's segment (node angle `+0x16`;
+  the car `[0x5c24c + 4 × [0x4dd54]]`), 1 pixel per 8 track units (positions >> 19), every 16th node joined
   by white lines (`[0x5d5c4]` = VGA (63, 63, 63)). The lines are centred at (+0x38, +0x45) of the map buffer
-  (origin 2, board drawn at (2, 2)); the car is the shape `pos1`. Where the buffer lands on screen is not traced.
-  Read from the code (hi-res branch, not emulated; ported in nfsse-reloaded `hud.gd`):
+  origin (2, 2); the car is the shape `pos1`. Read from the code (hi-res branch, not emulated; ported in
+  nfsse-reloaded `hud.gd`):
+  - *Buffer and placement:* `0x31cb4` runs every frame from the 3D pass (`0x5bf36`), in every view, and returns at once
+    while the map is off (`[0x4b988]` = 0). It draws into its own buffer `[0x14584]`, 116×142 (320×200: 58×54;
+    created at `0x5bb06` by the race display setup `0x5ba1c`), origin (2, 2) (320×200: (1, 1)). The cockpit draw
+    `0x31684` (`0x31ba8`) and the exterior HUD `0x314e4` (`0x315fb`) both blit it to the screen at (518, 304)
+    (`0x81280`; 320×200: (259, 126)) while `[0x4b988]` is set, after the bar (`0x2f644`, `0x30d8c`). So the map shows
+    in **every** view at the same place. `mpbd` is drawn with `0x814e0` at the given (2, 2), not at its header
+    position (510, 303): the board's top left is at (520, 306).
+  - *Background* (`0x31dad`): outside the cockpit (camera mode ≠ 0, or the dashboard switched off with F9,
+    `[0x4ba2c]`, key `0x17b0b` at `0x2f7c1`, modes 0/1 only) the board `mpbd` (name at *data* `0xe0f04`). In the
+    cockpit view the buffer `[0x14580]` (113×140; 320×200: 57×52) at (2, 2): the dashboard redraw `0x30094` grabs the
+    screen at (520, 306) right after blitting `dash` (`0x84248` at `0x300f9`; 320×200 (260, 127)), sets
+    `[0x4ba0c]` = 1 and runs the polygon filler `0x8a0cf` twice over the whole crop with the shade table `0x18118`
+    (set at `0x55c60` from `0x89f98(0x9999, palette)`: every colour × 0.6, nearest palette entry [s, `0x89f3c` not
+    read]): the dashboard under the map, darkened to about 0.36. Before the first grab (`[0x4ba0c]` = 0) the
+    cockpit map has no background of its own.
+  - *Frame* (`0x31e34`, `0x31e7f`, both views): 1-pixel outlines (`0x8a0f0` = four 1-pixel bars `0x8a2a0`) at buffer
+    (1, 1)–(114, 140) and (0, 0)–(115, 141) in `[0x4ba08]` = nearest to VGA (26, 26, 26) (`0x55c24`): a 2-pixel grey
+    frame that also hides the board's last 4 columns and rows.
+  - *Map key* (`0x2f644` → `0x2f70f`, called from both HUD draws once per frame): toggles `[0x4b988]` = 1 −
+    `[0x4b988]` once per press (debounce `[0xa9a0]`). The key is the configurable word `[0x7cb62]` of the controls
+    setup, default `'M'` (`0x39bab`; German too), turned into a scan code at `0x36c05` → `[0x4d950]` and tested in the
+    key table `0x17ac8`; with a joystick (`[0x4f1d8]`) also `[0x4f274]` & 2 unless the joystick config of the view
+    car (`0x4d978` / `0x4d97c` + 12 × `[0x4dd58]`) is 3 [s, not interpreted]. Two states, one flag for all views
+    (it carries over when the view changes); `0x5ba1c` sets it to 1 (`0x5ba52`), so every race starts with the map
+    on. Switching off sets `[0x4b8d4]` (the cockpit then redraws the whole dashboard, `0x30094`, over the map's
+    place) and outside the cockpit (or with `[0x4ba2c]`) calls `0x2f84c` [not read: assumed to repaint the area].
+    The same routine handles F8 (`0x17b0a`: `[0x4b8cc]`, the bar's left label), F7 (`0x17b09`: `[0x4b940]`) and F9
+    (`0x17b0b`, above). The message text positions of `0x30b64` depend on the map flag (`0x30c72`), and the cockpit's
+    gear lever is not drawn while the map is on (`0x2e522`): the map covers it on all nine dashboards.
   - *Road lines:* through player node + 16·i for i = −29..30 (TR1 −19..20 with 13.5 nodes per step, TR7 −31..32;
     tables `0xa6b8` / `0xa6dc`). Open roads (`0x32099`): nodes below 0 clamped to 0, past E + 60 clamped to
     E + 60, E = word table `0xaab4` + 6 × track + 2 × stage (CY 1740/1580/2020, CL 1740/1660/1660, AL
@@ -1597,6 +1627,44 @@ re-pick the offset at a segment change (`0x7dd63`: random(0..255) × value >> 16
 - Start: placed by `0x7cac8`/`0x7ccc0`; waits for clock 310 (5 ticks after the displayed 0:00), then accelerates
   with both start boosts and holds its lane (Head To Head: +70 while beside the player).
 - Finish: pulls to one side and stops a few segments after the line (above).
+
+**Far from the player** (read from the code, 2026-12-07; not emulated, not seen in game).
+- *Every racer is simulated in full, at any distance.* The per-tick car loop `0x51dfd` calls the mode routine
+  `[0x5c1b8 + 4 × mode]` (filled at `0x50526`: 3 = `0x7b34c`, 4 = `0x1cfe0`, 5 = `0x7d9e4`, 6 = `0x7e0c8`) for every
+  car in the sorted order `0x5c298` that has `+0x51a` bit 4 (set for every car at creation, `0x513f2`; the police
+  car only while its chase runs, cleared at `0x7c4c6`) and mode ≠ 0. There is no distance test there, nor in the
+  planner `0x7a040` (every 4 ticks, all cars not in mode 6) and its target speed call `0x786d4`, nor in the speed
+  controller `0x7cf98` (per segment change of the car itself).
+- *Whole-track data, no loaded window.* The mode-3 code (`0x78000`..`0x7e800`) and the helpers it calls read the
+  track only through the node table `[0x57430]` (masked with `[0x5bb88]`, the whole TRI node list) and the TRI AI
+  records `[0x174a0]`. None of them touches the drawing's block ring `[0x565e8]` (64 blocks around the camera car) or
+  its streaming state. An opponent can drive anywhere on the track, far outside what is loaded or drawn around
+  the player, with the same road frame, lane data and speeds as near him.
+- *Racers are never parked.* The traffic window (`0x77de8` → re-placement `0x7cac8`, parking as mode 6 at
+  `0x7cee2` in `0x7ccc0`) is called by the mode-3 tick only for non-racers or racers with progress < 2 (`0x7b3b7`),
+  and `0x7ccc0` parks a racer only when `[0x4da9e]` = 9 (meaning not traced). Traffic and the police exist only in
+  the windows around the humans, so a racer far ahead drives an empty road.
+- *What distance does change.* Two windows per human, rebuilt from his progress p by `0x77f70` / `0x77f98`
+  (records at `0x7d29c + 12 i`): inner [p − 12, p + 43) (`0x77ca4`, asked through `0x77cfc` = "near") and outer
+  [p − 20, p + 54) (`0x77c20`; `0x7bf94` tests the same range on nodes). With more than 2 racers (`[0x4da2c]` > 2,
+  e.g. a tournament) `0x77cfc` always answers "near", so the inner-window rules below apply only to Head To Head
+  and single races.
+  - Outside the inner window: the body yaw `+0x18`, `+0x1c` and the yaw rate `+0x74` are zeroed at every tick
+    while `+0x18` ≠ 0 (`0x7b4ad`), so the car drives straight in its lane slides (no tyre squeal; the yaw crash
+    trigger `0x7b8d8` can practically not fire [inferred]); no shoulder drag on open roads (`0x7bb70`: speed ×
+    255/256 per tick in a shoulder bin from progress 70 on, only near); beyond the barriers no stop and no bounce
+    (`0x7bdab`: near → speed 0 or `0x7b178`; far → only the yaw is zeroed); no crash sound (`0x7b913`), no random
+    honks of oncoming traffic (`0x7aca9`).
+  - Outside the outer window: the target speed product is not clamped to 0.8 ... 1.2 (`0x7e8ec` / `0x7e904`), so
+    the full rubber band applies (Head To Head: up to 2.0 far behind, down to 0.6 from 100 segments ahead); a
+    crashed racer is put back on the road at once (`0x1deee`) and leaves mode 5 (`0x7d8ee`, `0x7da56`).
+- *Player standing still.* While the leading human stands (< 2 m/s, mode 2) the target rubber band is 1.0 and the
+  acceleration rubber band is off (see "Target speed"), so a racer far ahead keeps its full, unbanded target speed
+  (instead of the 0.97 ... 0.6 factors ahead of a moving player) until the finish, then stops a few segments past
+  the line and pulls aside (`0x7e94f`, `0x79e28`).
+- Open: the segment search `0x5056c` (whether it can lose the car at high speed is a speed, not a distance
+  question); car-to-car contacts (`0x1c878`) at a distance (irrelevant without other cars there); what `[0x4da9e]` =
+  9 means for `0x7ccc0`.
 
 **Shared with traffic, and contact (pointers only).** Traffic and the police are mode-3 cars of the same planner
 and controller (flags: `+0x174` bit 2 racer, bit 3 police chase, `0x404` racer or police, `+0x175` bit 4 oncoming,
