@@ -432,8 +432,8 @@ field are in the `FIELDS` notes of `pbs.py`.
 
 `SIMDATA/MISC/<track>.TRI` (`AL1`..`AL3`, `AL22`, `CL1`..`CL3`, `CY1`..`CY3`: open roads; `TR1`..`TR7`: circuits).
 Not packed. Described here: the header, the node table and the props, the parts the car physics reads; `nfsse/tri.py`
-exports them as JSON. Terrain chunks (`TRKD`, 0x120 bytes each, from
-`0x1a4a8` to the end) are covered by Denis Auroux's NFS file specs (written for the first release: same node record,
+exports them as JSON; the terrain chunks are described below ("Terrain chunks", `track_glb.py`). Terrain chunks
+(`TRKD`, 0x120 bytes each, from `0x1a4a8` to the end) are covered by Denis Auroux's NFS file specs (written for the first release: same node record,
 different header and offsets) and by AndyGura's nfs-resources-converter, which were the starting point for this
 table. "EXE" = the use was read in the code, "data" = checked against the 17 files only, "?" = not checked.
 
@@ -501,6 +501,52 @@ The converter's glb names prop i `prop_<i>` (`prop_<i>_2` for the second sprite 
 sprites have their foot at node + offset and their width along the game's sprite axis (checked on all 996 AL1
 bitmaps: within 2 mm and 0.0001).
 
+**Terrain chunks** (`track_glb.py`). Behind the props (description count × 16 + prop count × 16 bytes after the
+20-byte `SJBO` header; `0x1a4a8` in all 17 files) follow `chunk count` records of 0x120 bytes, one per 4 nodes; they
+end the file, except AL22, which has a 12-byte trailer (`CB+D`, u32 12, u32 `0xce9`; meaning unknown). "data" =
+checked on the 17 files; "converter" = the converter reads it so and `track_glb.py` reproduces the terrain of all 17
+converter glbs from it exactly (same mesh names, materials, triangles, winding, float32 vertex positions and UVs);
+nothing here was read in the EXE.
+
+| Offset | Content | Checked |
+|---|---|---|
+| `+0x00` | `TRKD` | data |
+| `+0x04` | u32 `0x114` (record size − 12) | data |
+| `+0x08` | u32 0 | data |
+| `+0x0c` | u8 0 | data |
+| `+0x0d` | u8 fence: bit 7 left fence, bit 6 right fence, bits 0–5 fence texture id (the header's `+0x28` holds the id the files use most; AL1 uses 16, 45, 48 and the converter maps 16 to 48) | data (bits), converter (meaning) |
+| `+0x0e` | 10 × u8 terrain texture ids: 0–4 the strips right of the node line from the inside out, 5–9 the strips left of it from the inside out | converter |
+| `+0x18` | 4 rows (nodes 4c ... 4c + 3) × 11 points × 3 × i16 (x, y, z), 7 fraction bits, metres, world axes | converter |
+
+Point 0 (A0) of a row is relative to its node; points 1–5 (A1...A5, to the right) and 6–10 (A6...A10, to the left)
+are each relative to the point before (A1 and A6 to A0). In AL1 A0 is the node itself (to 1.4 cm, see below).
+The terrain is 10 strips from A10 at the left edge to A5 at the right edge, each spanning the chunk's 4 rows plus
+the first row of the next chunk (circuits wrap to chunk 0; the last chunk of an open road has 4 rows only).
+The converter makes 2 triangles per quad (rows r, r+1 of columns k, k+1). Its other rules, all reproduced in
+`track_glb.py` (converter rules, not checked against the game): strip 0 uses other columns where the node mode is 7
+(A9-A2), 9 (A4-A7), 12 (A4-A8) or 13 (A5-A8), tunnels (CL2, AL3, ...); a lane split (mode 0) drops A8 and
+doubles A1 (the copy moved 1 % towards A0) in that row, a lane merge (mode 2, first row of a chunk) does the same
+with A7 in the next chunk's joining row; uv u = row / 2, v = 0 / 1 per strip side; fences are vertical strips at A7
+(left; TR3 A8) and A2 (right) through the rows without the lane-split doubling, 1 m high (AL1, TR2, TR6 2 m, TR7 1.5 m and 0.2 m
+inwards).
+
+Texture ids: open roads id = 3 × group + letter (0 A, 1 B, 2 C), material `background/<group>/<letter>000` = FAM
+part 0 entry `group`, shape `<letter>000` (`?001`... are its mip levels); circuits `background/0/<id/3 two
+digits><letter>0`. The letter follows the slot more than the picture: per side the five slots read A B A B C from the
+inside out in most chunks (all of CY1, CL3, CY3, AL3, TR1, TR2, TR5...TR7), A B C A B on one or both sides in the
+other chunks of AL1, AL2, AL22, CL1, CL2, CY2, TR3, TR4 (data). A group that holds only one letter is still addressed with
+that letter (CY1 group 4 only `C000`: only id 14 = 4/C; group 8 only `B000`: id 25 = 8/B). Some ids point at a
+letter the group lacks: CY1 31 / 32 (`10/B000`, `10/C000`: 41 strips at chunks 124–128, 264–265, 293–294,
+364–368, the transitions into and out of tunnels and galleries), 26 (`8/C000`, chunk 295) and 46 (`15/B000`,
+chunk 293); CL3 29 (`9/C000`, chunks 106 and 159, the ends of the canopy run 107–158). CY1 group 10 and CL3 group
+9 hold only a fully transparent `A000` (2 × 3, 4 × 5 texels, all index 255), so both look like a deliberate
+"no texture" group; the strips are real (up to 940 m² each). Which picture the game draws there (the transparent
+`A000`, nothing, or another letter) is open (EXE). The converter's glb gives these materials no texture (white).
+
+CL3 chunks 362–366: the last left edge A9-A10 is 21 to 53 m long, so strip 0 (`5/C000`) reaches back over the road
+of nodes 1309–1332 (A10 within 1.9–4.3 m of those nodes horizontally, −2.8 to +2.5 m in height): the overlap near
+segment 1313 is in the data, the converter adds nothing there (mode 3).
+
 **Converter models.** The glb made from the output of nfs-resources-converter (Blender export) holds TRI (x, y, z) as
 (−z, y, −x) in glTF world coordinates, in metres: every AL1 node has a terrain vertex within 1.4 cm of that place.
 The terrain vertices are stored relative to the nodes with 7 fraction bits. The road plane the game builds from
@@ -518,3 +564,6 @@ The EXE has two path sets, chosen by the language in `NFS.CFG`:
 
 `SIMDATA/MISC` is shared; German variants there use a `G` prefix/suffix (`MASKHIG.FSH`,
 `TICKEG*`, `GWARN*`). German cockpit art differs from the English one.
+`ETRACKFM` vs `GTRACKFM` `_001.FAM` (checked CY1, CL3 only): parts 0 (terrain textures), 2 (horizon) and 3 (3D
+object) are byte-identical; only part 1 entry 2 (one roadside sprite) differs, so the terrain model is the same for
+both languages there (`track_glb.py famdiff` compares part 0 shape names, sizes and pixels).
