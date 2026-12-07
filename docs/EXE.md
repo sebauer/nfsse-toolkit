@@ -858,14 +858,8 @@ open roads, `[0x5bb80]` = closed track; `[0x5bb88]` = index mask: −1 on open r
   −9.81, `+0x4f2` = 1, `+0x512` = 4, event `0x5c`, `0x531dc` for the player. Mode 4 (`0x1cfe0`..`0x1e307`, with
   `0x2c9c0`) integrates the body, collides it with the road and ends at `0x1cf4e` (`+0x4f2` = 0). Not read
   further, not ported: NFSSE Reloaded only flags the hit (`wall_spin`).
-- Car against car (static, not ported): `0x1c6a4(a, b)` loads both cars into their rigid bodies (`0x1cbb0`: position
-  with z negated, velocity `+0x54`, gravity −9.81, angular velocity from the yaw rate × 0x648), then `0x1e314`
-  tests the boxes (`0x2b864`, contact `0x2afb8`) and leaves the impact in `[0xa668]`. Above the threshold
-  `[0xa5b0]` (`[0xa5b4]` when a car index `+0x516` is below `[0x4da30]`) both cars go to crash mode (`0x1cd40`,
-  `0x1e45a`..`0x1e6ae`, `+0x4f2` = 1, `+0x512` = 4). With contact: sound `0x52e40(−1, 2, 2, [0xa668])` (slots 33..36
-  by the force, volume and pan from `0x7fb58`) once the impact exceeds the last one by 0.5 (`[0xa5d4]`), and a
-  body shake on both: amplitude min(impact, 10), random sign (`0x52580(10)` > 5), opposite on the other car,
-  counters 0x1c (`0x1c7aa`). The impulse itself (`0x2afb8` and below) was not read.
+- Car against car (static, not ported): `0x1c878` → `0x1c6a4(a, b)` → `0x1e314` (box test `0x2b864`, impulse
+  `0x2afb8`); see "Car-to-car collisions" below.
 - **Props** (`0x1ebf4(car)`, called at `0x1c97a` in `0x1c878`, after all car ticks, `0x51e40`; static, ported).
   A cursor into the prop list (`+0x4ea` node, `+0x4ee` index) walks to the car's node `+0x48`; every prop of that
   node that still stands (byte `[0xa5d8]` + 2 × index = 0; the array is zeroed at the race start, `0x1c630`) is
@@ -1048,7 +1042,7 @@ steering and speed; on a surface with the traction flag the engine force is × 4
 exceeds the rear limit (`0x3f09e`), and from second gear on below 25 m/s at full throttle it doubles.
 Emulated Viper: 0–60 mph 4.4 s.
 
-Open: the crash mode `0x1cfe0` and the car-against-car impulse `0x2afb8` (not read, not ported), the writer of
+Open: the crash mode `0x1cfe0` (ported, see "Crash mode"), car against car (read, not ported: "Car-to-car collisions"), the writer of
 `+0x80` for the player car (prop gate), the yaw controller of the rally mode, (ABS and traction control: emulated, see "Driving aids and handbrake"), the pedal rates (not emulated),
 (the statistics clock `[0x65c94]` is 1/60 s: +2 per race tick at `0x63551`).
 
@@ -1140,7 +1134,7 @@ the effects volume `[0x4da67 + 75 × player]` / 127; 0 skips the whole pass.
 | 2 | car | 1 | engine off the throttle, loop |
 | 3 | car | 14 | horn, loop (`0x5316c`, while car `+0x4ba` is set) |
 | 32 | car | 4 | gear shift, one-shot, priority 30 |
-| 33..37 | collision | 4 or 5 | crashes, one-shots, priority 80, random detune ± 250..300 cents: 35 = wall; 33..36 car against car, picked by the force (`0x52c38`); 33 also = prop knocked over (`0x1ef94`); 37 = from `0x38b44` with the vertical speed `+0x58` (landing ?) |
+| 33..37 | collision | 4 or 5 | crashes, one-shots, priority 80, random detune ± 250..300 cents: 35 = wall; 33 / 34 / 36 car against car, picked by the force (`0x52c38`, see "Car-to-car collisions"); 33 also = prop knocked over (`0x1ef94`); 37 = from `0x38b44` with the vertical speed `+0x58` (landing ?) |
 | 38 / 40 | collision | 4 / 12 | front / rear tyres on a surface with the traction flag (gravel) |
 | 41 | collision | 5 | wind and road noise, loop, priority 90 |
 | 42 / 43 | collision | 4 / 12 | front / rear tyre squeal, priority 50 |
@@ -1672,8 +1666,7 @@ and controller (flags: `+0x174` bit 2 racer, bit 3 police chase, `0x404` racer o
 and safe speed bytes of the TRI records and the player's speed (`0x788f1`), keep their lane when alone in it
 (`0x7a6af`), and park as mode 6 when they leave the traffic window (`0x7cee2`, see "Car slots"). Police: `0x79500`
 (spawn at TRI `+0x1a` spots), `0x79728`, `0x781ac` (end of chase). Car-to-car: `0x1c878` per tick → `0x1c6a4`,
-`0x1e314`, `0x2afb8` (see "Walls, crashes, props"); what a contact below the crash threshold does to `+0x18`/`+0x74`
-of an AI car was not read.
+`0x1e314`, `0x2afb8`; what a contact does to an AI car is in "Car-to-car collisions".
 
 Open questions:
 - The 1.245 position factor (`0x7be0a`) is read, not seen in game; if real, a Viper opponent with speed field 71
@@ -1681,8 +1674,134 @@ Open questions:
 - The meaning of `[0x4da20]` 0..3 (assumed: time trial, Head To Head, single race, tournament) and of rows 3/4.
 - Whether `0x80974` (honk timer) runs per tick or per frame.
 - Mode 5: other exits while a human stays near (only `0x7c030` found).
-- Effect of light contacts on AI cars; the traffic-only rules (`0x78d3f`, `0x79728`) were skimmed, not read.
+- The traffic-only rules (`0x78d3f`, `0x79728`) were skimmed, not read.
 - Left/right naming of the lane bins follows the lane nibbles (high = left); not checked in game.
+
+## Car-to-car collisions (research, nothing patched)
+
+Read from the code (7d21 EXE, 2026-12-07), nothing emulated, not compared with the game. Everything below is a literal
+reading unless marked (assumed). Body = the crash rigid body at car `+0xc0` (fields in "Crash mode"); its space is
+(TRI x, y, −TRI z). 16.16 fixed point throughout; j = the normal impulse.
+
+**Pairs (`0x1c878`, once per race tick after all car ticks, `0x51e40`).** It first counts down the sound gate
+(`[0xa5d0]`; at 0 `[0xa5d4]` = 0.4), runs the planner `0x7a040` every 4th call, then walks the order list `0x5c298`
+(bubble sorted by `0x518c0`: node `+0x48` ascending, ties by `+0x39d`). For each car i: humans get the police-stop
+steering `0x1c800` and the prop test (see "Walls, crashes, props"); then, unless i is in mode 6 (parked) or
+`+0x51a` & 6 ≠ 6, every later list entry j is a partner while partner node ≤ node(i) + 2, the loop breaking at the
+first one further ahead. The partner needs `+0x51a` & 5 = 5. `+0x51a` is 3 for every car
+(`0x5120c`) plus 4 (`0x513f2`); the police car loses 4 when its chase ends (`0x7c4c6`) and gets it back at a spawn
+(`0x796d4`): so in effect every car takes part, the police only while chasing, and the partner's mode is not checked
+(mode 6 included). Closed tracks: when node count (`[0x5bb8c]` × 4; 0x8000 × 4 on open roads) − node(i) ≤ 4, the
+loop does not break and runs to total + 4 with index mod total, so near the lap end pairs are tested up to three
+times per tick and a car among the first four of the list is tested against itself (j = 0 then, no effect beyond
+fixed-point round trips; assumed harmless).
+- Broad phase: r = body `+0x70`(i) + `+0x70`(j), the length of the half-extent vector (bounding sphere, set at
+  `0x1ea01`, Viper about 2.52 m); |Δx| < r and |Δz| < r of the car positions `+0x00`/`+0x08`. No height test.
+- Pair a = the car further back (lower list index), b = the one ahead. Each pair is resolved at once and written
+  back, so a car in several pairs sees the earlier results.
+
+**Narrow phase.** `0x1c6a4(a, b)`: every car not in mode 4 is loaded into its body by `0x1cbb0`: body pos = car pos
+(z negated) + up row × car `+0xbc`; vel = (−`+0x54`, `+0x58`, −`+0x5c`); force (0, −9.81, 0); w = (0, −`+0x74` ×
+2π/256, 0) (`0x648`); rows from (−pitch, roll, −heading) (`0x2ccd0`) or, when car `+0x20` ≠ 0 (set every mode-3
+tick, `0x7b3ae`), copied from the car's own matrix `+0x24` with signs flipped. A mode-4 car's live body is used as it
+is. Then `0x1e314(a, b)`:
+- `0x2b864(bodyA, bodyB)` (the alternative `0x257c0` behind `[0xa644]` = 0 is dead): point-in-box test `0x26324`,
+  in this order (`[0xa638]` = 1): the 6 face centres of B inside A's box (x, y, z, then −x, −y, −z), the 6 face
+  centres of A inside B, then the 8 corners of B in A and of A in B. First hit wins: contact point = that face
+  centre / corner (world body space); normal = the axis of the face (face hits) or the axis of the other box with
+  the least penetration (corner hits), signed so that it **points from B to A**. The impulse uses the hit of the last
+  round that still overlapped (after the separation below). Half extents are the `.PDN` ones
+  (`+0x74..+0x7c`), so the shape is the crash box, not PBS length/width.
+- **Separation**, up to 32 rounds while the test still hits, with a displacement fixed in the first round
+  (`0x2b312`..`0x2b852`; all switches `[0xa62c]`..`[0xa644]` are static 0, except `0xa638`): if a component of
+  rv = vA − vB exceeds 20 m/s (`[0xa650]`) and (the centres are within 0.2 m on every axis, or rv̂·d̂ > 0.85, d = B −
+  A) both bodies are **rewound** along their own velocity by 1/(32 |rv|) s per round; otherwise both are pushed
+  apart along d̂, 1/32 m per round in total, split by mass: A by −d̂ × mB/(mA+mB)/32, B by +d̂ × mA/(mA+mB)/32. At most
+  1 m (or 32 rewinds); after 32 rounds it gives up and reports the contact anyway.
+- **Impulse `0x2afb8`** (normal only, no friction): rA, rB = contact − body centres; v_rel = (vB + wB×rB − vA −
+  wA×rA)·n; k = (1/mA + 1/mB + (rA×n)²/IA + (rB×n)²/IB) / 2 (scalar inertia `+0x6c` = 1/I); j = v_rel / k × 0.55
+  (`[0xa680]`), i.e. restitution 0.1 in the textbook form j = (1+e) v_rel / (Σ). **j < 0 (separating): returns 0,
+  nothing else happens** (and the separation push is lost for cars not in mode 4, it is never written back).
+  Else `[0xa668]` = j, force feedback `0x4d7a4(J)` when `[0x7d144]` and the local player `[0x4dd54]` is a or b,
+  vA += n j / mA, vB −= n j / mB, wA += (rA × n j) / IA, wB −= (rB × n j) / IB. Products are full 64-bit (`0x3e880`,
+  `0x2ce20`), not the >>8 ones of the road impulse. With masses near 1 (`.PDN`, Viper 1.04) and no lever arm,
+  j ≈ 0.55 × closing speed along n (m/s).
+
+**Outcome in `0x1e314`.** Threshold T = 13 (`[0xa5b0]`), 16 (`[0xa5b4]`) when a or b is human (`+0x516` <
+`[0x4da30]`). Crash if j > T, or if a human of the pair is already crashing (`+0x4f2` = 1: any contact then crashes
+the other car too). Event code for `0x5c6d4` (replay / highlight record, only while `[0x16b74]` = 1; assumed) from
+the table at data `0xa5dc`, index 4 × human + 2 × (car 1 `[0x5c270]` in the pair) + (police `[0x5c254]` in the pair),
++ 8 for a crash: 0x14, 0x1e, 0x20, 0x22 / 0x3c, 0x46, 0x50, 0 / crash 0x25, 0x26, 0x26, 0x27 / 0x5c, 0x5f, 0x62, 0.
+- *Below the threshold* (`0x1e495`): `0x1cd40(a, mode(a))` unless a is in mode 4, then `0x1cd40(b, mode(b))` unless
+  **a** is in mode 4 (the test reads a's mode twice; a crashing a therefore leaves b's change in b's body, where the
+  next load overwrites it). `0x1cd40` writes back: pos = body pos − up × `+0xbc` (z negated), `+0x54/+0x58/+0x5c`
+  from the body velocity (x, z negated), yaw rate `+0x74` += (−w.y × 256/2π − `+0x74`) / 2 (half way to the body's),
+  body timer `+0x80` = 0, slide amounts `+0x405`/`+0x409` = 0; mode unchanged; heading, pitch and roll unchanged
+  (the body was not integrated). For the view car also `+0x4be`/`+0x4c2` = −1 (never read) and, if it is in mode 4,
+  the engine sound restarts (`0x53214`). Then both cars get `+0x15c` = body velocity · road forward axis `+0xa4`
+  (`0x1e6cc`), the AI's scalar speed. Event only when both |`+0x15c`| > 16 m/s.
+- *Crash* (`0x1e547`): event; the view car not yet in mode 4 loses its engine and tyre voices (`0x531dc`, `[0xded4]`
+  = 0); **both** cars get `+0x512` = 4 directly from the bodies as they are (no write-back); a body with any velocity
+  component above 0.5 m/s gets the timer `+0x80` = 300, else it keeps the old value. Each human of the pair not yet
+  crashing: road frame `0x7dbd8`, `+0x4f2` = 1 and the kick `0x1e838`: w × 0.35 (`[0xa5b8]`), w += −3.85 × road side
+  axis `+0x8c` (`[0xa5bc]`) − 1.85 × road forward axis `+0xa4` (`[0xa5c0]`), vel += 5.7 m/s × body up (`[0xa5c4]`), force
+  feedback `0x4dc40`. The kick has a fixed direction, not taken from the hit (same routine as the end of the EXPLODE
+  spin `0x78370`, `0x784d5`). AI cars get no kick and no `+0x4f2`. The crash then runs as in "Crash mode" / "Opponent
+  AI" (mode 5 etc.). Not via 0x1cb14 / 0x1ca9c: no `0x64588`, no `+0x175` change, no event 0x5c.
+- `0x1c6a4` returns 1 for any contact with j ≥ 0. Then, only if j ≥ gate `[0xa5d4]` (0.4, after a sound j + 0.5 for 10
+  ticks, shared by all pairs and by the crash-mode impacts `0x1e1b0`): one-shot `0x52e40(−1, type 2, kind 2, j)` at
+  the position of a (of b when a is the view car) through the camera geometry `0x7fb58`: the slot by 20 j
+  (`0x52c38`, "other types"): > 110 → **36**, > 60 → **34**, else **33** (j > 5.5 / > 3.0); volume = distance volume
+  (32 m range), pitch 64 + the slot's random detune, pan by camera angle; the force picks only the slot. Body shake on
+  both: roll amplitude `+0x429` = ±min(j, 10) units (sign random, `0x52580(10)` > 5), the other car the opposite;
+  pitch `+0x42d` = the same ±value on both (sign random again); counters `+0x427`/`+0x428` = 0x1c. No horn, no
+  replay of a scrape: slots 39 and 45..58 are chosen by `0x52b10` for voice-addressed tyre loops (types 2/4, kinds
+  1/8, by voice number) and do not belong to contacts; slot 63 was not found in this path.
+
+**Effect per mode.**
+- *Mode 2 (human physics):* gets the full linear impulse in `+0x54/+0x58/+0x5c` (persistent velocity state, so the
+  next `0x408e0` tick starts from it) and half the yaw change in `+0x74`; position moved by the separation. No
+  heading change, no shake beyond the drawn body shake, no damage. A vertical velocity change is kept (`+0x58`).
+- *Mode 3 (kinematic AI, traffic, police):* the tick rebuilds `+0x54/+0x5c` from `+0x15c` and `+0x60` every tick
+  on the ground (`0x7d9ad`), so what survives a light contact is: the position push, `+0x15c` = new speed along the
+  road (a rear hit speeds the front car up and slows the other), `+0x74` half way to the body's yaw rate. `+0x60`
+  (lateral speed) and the planner state are not touched: the lateral part of the impulse is lost. The yaw then
+  plays out in the mode-3 tick (`0x7b9b1`..`0x7bb37`): `+0x18` += `+0x74` / 60 per tick (`0x444`); while `+0x74`
+  turns away from the target `+0x1c` it is ramped back by 2.2 (racers) / 1.2 per tick; once it turns towards it and
+  |speed| > 3 m/s it is set to −9 × `+0x18`, and within 3 units of the target `+0x18` snaps to it; |`+0x74`| or
+  |`+0x18`| > 300 resets both. Above 10 units off the target at > 9 m/s the car squeals; above 32 units (45°, racers
+  and police) or 22 (traffic) the check `0x7b8d8` early in the next tick sends it into crash mode (`0x1ca9c`). So a hard side hit
+  below the impulse threshold can still crash an AI car through its yaw. No AI code reads `[0xa668]` or any contact
+  flag: there is no avoidance, horn or chase reaction to a contact (the horn `0x79d0a` reacts to closing speed, not
+  to contact).
+- *Mode 4 (crash):* takes part with its live body (separation and impulse stay in it). *Mode 5/1:* loaded from the
+  car state like mode 3. *Mode 6:* never the first car of a pair, but can be the partner.
+- Crash end: `0x1d7fd` keeps a crashed car's timer at 1 while a racer with `+0x15c` > 9 m/s is less than 1 s behind
+  it (6 m per segment), so a reset car is not dropped in front of a racer.
+
+**What a port needs.** Per car: position, velocity (3D), yaw rate, heading/pitch/roll (or the AI matrix), the body
+(`.PDN` half extents, mass, inertia, bounding radius |half|, centre height `+0xbc`), mode, human flag, `+0x4f2`, AI
+`+0x15c`/`+0x18`/`+0x74`, shake fields. Globals: gate `[0xa5d4]`/`[0xa5d0]`. Constants: thresholds 13 / 16, j factor
+0.55, rewind switch 20 m/s / 0.2 m / 0.85, 32 rounds of 1/32 m, gate 0.4 / +0.5 / 10 ticks, sound 20 j > 60 / 110,
+shake min(j, 10) / 0x1c, kick 0.35 / −3.85 / −1.85 / 5.7, timer 300 above 0.5 m/s, event speed 16 m/s. Functions, in
+order of need: the pair walk with broad phase (`0x1c878`), load/write-back (`0x1cbb0`, `0x1cd40`, `0x1e6cc`), the
+point-in-box test (`0x26324`), separation (`0x2b864`), impulse (`0x2afb8`), outcome (`0x1e314`, `0x1e838`), sound and
+shake (`0x1c6a4`). Reloaded's `CrashBody` already has the body, the frame conversions and the PDN values; the car
+impulse is a second `_impulse` without friction and with both bodies.
+
+Risks / not confirmable without the emulator: the exact contact chosen by the 32-case point test (order of the
+corner tests and the two small blocks at `0x2a0ca`/`0x2a209` read only in outline); fixed-point rounding of the
+separation (the 3D normalisations `0x2bf9c`/`0x2c1c0`, `0x3e7fc` = 1/x through the FPU); how often the AI's yaw
+recovery crashes it after a side hit (depends on the impulse size, assumed but not checked); whether the body offset
+`+0xbc` and the AI matrix at `+0x24` match what Reloaded draws; the effect of the self/duplicate pairs at the lap end.
+
+Open questions:
+- Who writes car `+0xbc` (body centre height) and what the `.PDN` masses and inertias of the traffic cars are.
+- Meaning of the event codes (`0x5c6d4`, data `0xa5dc`) and of `[0x16b74]` (assumed: replay recording).
+- Where parked mode-6 cars stand (they can be a partner); whether mode-0 cars exist during a race.
+- The rewind branch of the separation for a head-on hit above 20 m/s: positions may jump back by up to 32 rewinds
+  per tick; not seen in game.
+- Network games (`[0x7d13a]`, `[0x4dd54]` vs `[0x4dd58]` view/local car selection) not looked at.
 
 ## Rejected / failed experiments
 
