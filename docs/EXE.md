@@ -1258,8 +1258,32 @@ Not compared with the running game yet except the bar's positions.
 - **Map** (`0x31cb4`, board `mpbd` outside the cockpit view, road lines `0x32074`): heading-up around the node of
   the car's segment (node angle `+0x16`), 1 pixel per 8 track units (positions >> 19), every 16th node joined
   by white lines (`[0x5d5c4]` = VGA (63, 63, 63)). The lines are centred at (+0x38, +0x45) of the map buffer
-  (origin 2, board drawn at (2, 2)); the car is the shape `pos1`; opponents, police and the off-map arrows
-  (`aro1`, `aru1`) are not ported. Where the buffer lands on screen is not traced.
+  (origin 2, board drawn at (2, 2)); the car is the shape `pos1`. Where the buffer lands on screen is not traced.
+  Read from the code (hi-res branch, not emulated; ported in nfsse-reloaded `hud.gd`):
+  - *Road lines:* through player node + 16·i for i = −29..30 (TR1 −19..20 with 13.5 nodes per step, TR7 −31..32;
+    tables `0xa6b8` / `0xa6dc`). Open roads (`0x32099`): nodes below 0 clamped to 0, past E + 60 clamped to
+    E + 60, E = word table `0xaab4` + 6 × track + 2 × stage (CY 1740/1580/2020, CL 1740/1660/1660, AL
+    1900/2132/1988; on all nine stages node count − 180 = finish segment `[0x5c164]` + 1), so the map ends 60
+    nodes past the finish. Circuits wrap. Finish marker: a line across the road at node E (circuits node 0), colour
+    `[0x5d5a4]` = nearest to VGA (63, 0, 0); its length (about ±2 px) is not read exactly.
+  - *Cars:* racer slots drawn from n − 1 down to 0 (player on top), n = 1 single race, 2 head to head, 8 tournament
+    (`[0x4da20]`); traffic is never drawn. Each car at its node (`+0x48`), not its real position; a dot if its node is
+    within 480 nodes of the player's (TR1 256, TR7 512; table `0xa694`) and it lands within |x| < 56, |y| < 61 of
+    the centre (0x38, 0x46). Dot `0x32ac0`: a 7×5 rectangle at (x − 3, y − 3), 3-px rows at y − 4 and y + 2, then
+    the ring `pos1` at (x − 4, y − 5). Off the map: a triangle in the slot colour plus `aro1` at the bottom (y 0x83,
+    car behind) or `aru1` at the top (y 0, car ahead), x = 0x5b head to head, else 0x60 − 13 × slot; behind/ahead
+    from the race positions `[0x4b8c8]` / `[0x4bd33 + slot]`.
+  - *Police* (`0x328ed`): only head to head with `[0x4dd08]` set and car flag `+0x51a` & 4, within 320 nodes and
+    |y| < 68; the dot alternates between slot 0's colour and index 252 (counter `[0x4ba04]` 0..10 per map draw,
+    > 5 = slot 0); never an arrow.
+  - *Slot colours:* palette indices from `[0x5d5e8]` (set at `0x55c6e`): slots 0..7 = 245, 248, 240, 250, white
+    (`[0x5d5c4]`), 249, 252, 251. Their RGB: the HUD loader queues entries 240..252 from data `0x16d18` (6-bit
+    VGA, `0x5f8cc` → queue `0x55ea0`) after the car loader `0x64e14` (police light entries 250..253) and the cockpit
+    palette; all flushed at `0x63791` (`0x55f58` → `0x84080`, 6-bit × 4 into the shadow palette `0x807a4`), so the
+    HUD values win. 245 (55,0,0) red, 248 (63,51,0) yellow, 240 (0,47,0) green, 250 (63,32,1) orange, 249
+    (36,1,49) purple, 252 (1,1,63) blue, 251 (0,63,63) cyan (6-bit). Not in MASKHI's `!pal`/`!xxx` nor the track
+    FAMs. While the police lights run, `0x66971` rewrites 250..253 every 15 ticks (`0x16de0` / `0x16dec`), which
+    recolours slots 3, 6 and 7.
 - **Open:** what the game draws in rows 416–479 below its 640×384 window in the chase views; split times and
   the other race modes.
 
