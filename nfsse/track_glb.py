@@ -4,10 +4,12 @@ used before.
 
 Parts of this file are derived from that converter, https://github.com/AndyGura/nfs-resources-converter (by AndyGura,
 Apache License 2.0, LICENSES/Apache-2.0.txt; read at commit 28381ed): the terrain, lane split / merge, tunnel strip,
-fence, prop placement, naming and texture coordinate rules follow it closely, quirks included. Changed: rewritten
+prop placement, naming and texture coordinate rules follow it closely, quirks included. Changed: rewritten
 for the standard library, glb written directly (no OBJ / Blender), and the differences below. The rest of the toolkit's
-MIT licence applies to our own parts. One deliberate difference: terrain strips the game does not draw (their texture id names a shape the FAM lacks, EXE
-rule in drawn_by_game) are left out; the converter's glb has them as untextured (white) surfaces.
+MIT licence applies to our own parts. Deliberate differences: terrain strips the game does not draw (their texture id
+names a shape the FAM lacks, EXE rule in drawn_by_game) are left out; the converter's glb has them as untextured
+(white) surfaces. The fence rules (side, terrain column, height, texture) come from the game's EXE (docs/EXE.md
+"Fences"), not from the converter; its fence rule is kept only as the reference for `compare` (fence_rule='converter').
 
   python3 track_glb.py export  <track.TRI> <track.FAM> <out.glb> [--no-textures]
                                    terrain strips, fences and props as glb; textures embedded when numpy and Pillow
@@ -16,7 +18,8 @@ rule in drawn_by_game) are left out; the converter's glb has them as untextured 
                                    our model against the converter's glb, node by node: names, material, triangle
                                    count, corner positions, UVs, winding, normals; --textures: embedded textures
                                    pixel by pixel (numpy, Pillow); the left-out strips are listed as intended;
-                                   exit 1 on any other difference
+                                   fences are compared in the converter's rule and the EXE rule's changes are
+                                   counted as intended; exit 1 on any other difference
   python3 track_glb.py intrusions <track.TRI> <track.FAM> [<out.json>]
                                    terrain strips over the road of far-away nodes (CL3), see intrusions(); as JSON
                                    for NFSSE Reloaded (tracks/<T>/<T>_intrusions.json)
@@ -83,15 +86,55 @@ def texture_name(tid, closed):
     return 'background/%d/%s000' % (tid // 3, letter)
 
 
-def fence_material(track, fence_tid, closed):
-    if closed: return 'background/0/GA00' if track in ('TR3', 'TR4', 'TR5') else 'background/0/ga00'
-    if track == 'AL1' and fence_tid == 16: fence_tid *= 3     # converter special case
-    return texture_name(fence_tid, closed)
+# ---- fences (EXE rules, docs/EXE.md "Fences") ----
+# chunk fence byte (TRKD +0x0d): bit 7 left fence, bit 6 right fence, bit 5 low (0.9 m) / clear high (2.0 m),
+# bits 0-4 texture id - 0x20. The fence is a vertical strip of quads along one terrain point column per row.
+
+FENCE_HIGH, FENCE_LOW = 2.0, 0.9        # 0x592a8: 0x20000, 0x592af: 0xe666 (16.16 metres), added to y
+# terrain point of the fence per row (game rows 0..3 of the chunk, 4 = row 0 of the next chunk) by the node mode of the
+# chunk's first node: read from the high-detail vertex structures (data 0xf61bc, picked by the detail table 0xd284).
+# A2 / A7 / A8 = points of the 11-point row (A1..A5 right, A6..A10 left); None = no fence at high detail.
+_A7 = ('A7',) * 5
+_A8 = ('A8',) * 5
+FENCE_LEFT = {0: ('A7', 'A8', 'A8', 'A8', 'A8'), 1: _A8, 2: ('A8', 'A8', 'A8', 'A8', 'A7'), 3: _A7, 4: _A7, 5: _A7,
+              6: _A7, 7: None, 8: _A7, 9: None, 10: _A7, 11: _A7, 12: None, 13: None, 14: _A8, 15: _A8, 16: _A8,
+              17: _A8, 18: _A8, 19: _A7}
+FENCE_RIGHT = {m: (None if v is None else ('A2',) * 5) for m, v in FENCE_LEFT.items()}
+# matrix column of a row point (matrix order: A10 ... A6, A0, A1 ... A5)
+POINT_COLUMN = {'A2': 7, 'A7': 3, 'A8': 2}
 
 
-def fence_height(track):
-    """fence height in metres: fixed per track in the converter (not read from the data)"""
-    return {'TR1': 1, 'TR3': 1, 'AL1': 2, 'TR2': 2, 'TR6': 2, 'TR7': 1.5}.get(track, 1)
+def fence_texture_id(f): return 0x20 + (f & 0x1f)
+
+
+def fence_height(f): return FENCE_LOW if f & 0x20 else FENCE_HIGH
+
+
+def fence_material(f, closed, header28, shapes=None, track=''):
+    """EXE: texture id 0x20 + (f & 0x1f), the terrain texture table. Circuits: the loader (0x5b505) puts the shapes
+    ga00, ga10, ga20 (if present) on the ids base, base + 1, base + 2 with base = TRI header +0x28 // 3 * 3; any other
+    id is the circuit terrain texture '<id // 3><letter>0'. shapes (fam_shapes) decide the case of the ga name (the
+    loader tries upper case first); without them TR3 / TR4 / TR5 use GA00 (their FAMs)."""
+    tid = fence_texture_id(f)
+    k = tid - header28 // 3 * 3
+    if closed and 0 <= k < 3:
+        nm = 'ga%d0' % k
+        if shapes is None:
+            if k == 0: return 'background/0/' + (nm.upper() if track in ('TR3', 'TR4', 'TR5') else nm)
+        elif (0, nm.upper()) in shapes: return 'background/0/' + nm.upper()
+        elif (0, nm) in shapes: return 'background/0/' + nm
+    return texture_name(tid, closed)
+
+
+def converter_fence(track, f, closed):
+    """the converter's fence rule, only the reference for compare: (material, height, left column, right column,
+    inward shift in m) or None. Side from bits 7 / 6, columns A7 (TR3 A8) and A2, height fixed per track, texture
+    f & 0x3f (AL1 16 -> 48), circuits ga00, TR7 0.2 m towards the road."""
+    if not (f & 0x3f or f & 0xc0): return None
+    if closed: mat = 'background/0/GA00' if track in ('TR3', 'TR4', 'TR5') else 'background/0/ga00'
+    else: mat = texture_name((f & 0x3f) * (3 if track == 'AL1' and f & 0x3f == 16 else 1), closed)
+    h = {'TR1': 1, 'TR3': 1, 'AL1': 2, 'TR2': 2, 'TR6': 2, 'TR7': 1.5}.get(track, 1)
+    return mat, h, 2 if track == 'TR3' else 3, 7, 0.2 if track == 'TR7' else 0.0
 
 
 def _add(a, b): return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
@@ -141,7 +184,7 @@ class Chunk:
                 self.merge = True
 
 
-def _strip_meshes(c, chunk, nxt, closed, track):
+def _strip_meshes(c, chunk, nxt, closed, track, header28=0, shapes=None, fence_rule='exe'):
     """the converter's 10 terrain strips (and fences) of one chunk -> [(name, material, positions, uvs, triangles)]
     in TRI coordinates"""
     m = [list(r) for r in chunk.build]
@@ -168,33 +211,55 @@ def _strip_meshes(c, chunk, nxt, closed, track):
         uvs = [((x % rows) / 2, (0 if x < rows else 1) if s < rows else (1 if x < rows else 0)) for x in range(2 * rows)]
         mat = names[s - 5 if s >= 5 else 9 - s]
         out.append(('terrain_chunk_%d_%d_%s' % (c, s, mat), mat, pos, uvs, tris))
-    f = chunk.rec['fence']
-    if f & 0x3f or f & 0xc0:
-        mat = fence_material(track, f & 0x3f, closed)
-        h = fence_height(track)
-        sides = []
-        if f & 0x80: sides.append(('left', 2 if track == 'TR3' else 3))
-        if f & 0x40: sides.append(('right', 7))
-        fm = [list(r) for r in chunk.matrix]
-        if nxt is not None: fm = [nxt.matrix[-1]] + fm
-        for side, k in sides:
-            pos = []
-            for r in range(len(fm)):
-                p = fm[r][k]
-                if track == 'TR7':      # converter: 0.2 m towards the road (z-fighting with TR7's walls)
-                    q = fm[r][k + 1 if k < 5 else k - 1]
-                    w = 0.2 / _dist(q, p)
-                    p = tuple(p[a] * (1 - w) + q[a] * w for a in range(3))
-                pos += [p, (p[0], p[1] + h, p[2])]
-            tris = []
-            for r in range(len(fm) - 1):
-                tris += [(r * 2, r * 2 + 1, r * 2 + 3), (r * 2 + 2, r * 2, r * 2 + 3)]
-            uvs = [(x // 2, 0 if x % 2 else 1) for x in range(len(pos))]
-            out.append(('terrain_chunk_%d_%sfence_%s' % (c, side, mat), mat, pos, uvs, tris))
+    out += _fences(c, chunk, nxt, closed, track, header28, shapes, fence_rule)
     return out
 
 
-def terrain(d, track, shapes=None, omitted=None):
+def _fences(c, chunk, nxt, closed, track, header28, shapes=None, fence_rule='exe'):
+    """the fence strips of one chunk -> [(name, material, positions, uvs, triangles)]: one quad per row pair, bottom
+    at the row's fence point, top straight above it (+ height in y); uv u = row, v 1 at the bottom, 0 at the top
+    (one texture per segment, docs/EXE.md "Fences")"""
+    f = chunk.rec['fence']
+    fm = [list(r) for r in chunk.matrix]
+    if nxt is not None: fm = [nxt.matrix[-1]] + fm
+    rows = len(fm)
+    sides = []
+    if fence_rule == 'converter':
+        cf = converter_fence(track, f, closed)
+        if cf is None: return []
+        mat, h, lk, rk, shift = cf
+        if f & 0x80: sides.append(('left', [lk] * rows))
+        if f & 0x40: sides.append(('right', [rk] * rows))
+    else:
+        if not f & 0xc0: return []
+        mat, h, shift = fence_material(f, closed, header28, shapes, track), fence_height(f), 0.0
+        mode = chunk.nodes[0]['mode']
+        for side, bit, table in (('left', 0x80, FENCE_LEFT), ('right', 0x40, FENCE_RIGHT)):
+            pts = table.get(mode)
+            if not f & bit or pts is None: continue
+            # fm[j] is game row 4 - j (row 4 = the next chunk's row 0); without a next chunk fm[j] is row 3 - j
+            off = 4 if nxt is not None else 3
+            sides.append((side, [POINT_COLUMN[pts[off - j]] for j in range(rows)]))
+    out = []
+    for side, cols in sides:
+        pos = []
+        for r in range(rows):
+            k = cols[r]
+            p = fm[r][k]
+            if shift:       # converter (TR7): towards the road (z-fighting with TR7's walls)
+                q = fm[r][k + 1 if k < 5 else k - 1]
+                w = shift / _dist(q, p)
+                p = tuple(p[a] * (1 - w) + q[a] * w for a in range(3))
+            pos += [p, (p[0], p[1] + h, p[2])]
+        tris = []
+        for r in range(rows - 1):
+            tris += [(r * 2, r * 2 + 1, r * 2 + 3), (r * 2 + 2, r * 2, r * 2 + 3)]
+        uvs = [(x // 2, 0 if x % 2 else 1) for x in range(len(pos))]
+        out.append(('terrain_chunk_%d_%sfence_%s' % (c, side, mat), mat, pos, uvs, tris))
+    return out
+
+
+def terrain(d, track, shapes=None, omitted=None, fence_rule='exe'):
     """all terrain meshes of a TRI: [(name, material, positions (TRI x, y, z), uvs, triangles)]. With shapes
     (fam_shapes of the FAM): strips the game does not draw (drawn_by_game) are left out and their names appended to
     omitted (a list), as the converter's model has them (untextured) and ours does not."""
@@ -205,8 +270,8 @@ def terrain(d, track, shapes=None, omitted=None):
     out = []
     for i, ch in enumerate(cs):
         nxt = cs[i + 1] if i + 1 < len(cs) else (cs[0] if t['closed'] else None)
-        for m in _strip_meshes(i, ch, nxt, t['closed'], track):
-            if shapes is not None and 'fence_' not in m[0] and not drawn_by_game(shapes, m[1]):
+        for m in _strip_meshes(i, ch, nxt, t['closed'], track, t['fence_texture'], shapes, fence_rule):
+            if shapes is not None and (fence_rule == 'exe' or 'fence_' not in m[0]) and not drawn_by_game(shapes, m[1]):
                 if omitted is not None: omitted.append(m[0])
                 continue
             out.append(m)
@@ -422,14 +487,14 @@ def props(d, fam_bytes, closed):
     return out
 
 
-def track_meshes(tri_path, fam_path, omitted=None):
-    """terrain (without the strips the game does not draw, see drawn_by_game; their names go to omitted), fences
-    and props of a track"""
+def track_meshes(tri_path, fam_path, omitted=None, fence_rule='exe'):
+    """terrain and fences (without the strips the game does not draw, see drawn_by_game; their names go to omitted)
+    and props of a track; fence_rule 'converter': the converter's fences (all kept), the reference for compare"""
     d = open(tri_path, 'rb').read()
     closed = struct.unpack_from('<H', d, 4)[0] != 0
     fam_bytes = open(fam_path, 'rb').read() if fam_path else None
     shapes = fam_shapes(fam_bytes) if fam_bytes is not None else None
-    return terrain(d, track_name(tri_path), shapes, omitted) + props(d, fam_bytes, closed)
+    return terrain(d, track_name(tri_path), shapes, omitted, fence_rule) + props(d, fam_bytes, closed)
 
 
 # ---- terrain over the road of far-away nodes ----
@@ -681,9 +746,11 @@ def _textured(path, material):
 
 def compare(tri_path, fam_path, ref_path, textures=False):
     """our model (terrain, fences, props) against the reference glb, node by node; textures=True also compares
-    the embedded textures pixel by pixel (needs numpy and Pillow). Returns the result dict."""
+    the embedded textures pixel by pixel (needs numpy and Pillow). Returns the result dict.
+    The fences are compared in the converter's rule (converter_fence) so that every other difference still shows;
+    r['fences'] counts the intended differences of the EXE rule that export uses (moved, height, material, not drawn)."""
     ours, omitted = {}, []
-    for name, mat, pos, uvs, tris in track_meshes(tri_path, fam_path, omitted):
+    for name, mat, pos, uvs, tris in track_meshes(tri_path, fam_path, omitted, fence_rule='converter'):
         p, n, u, i = flat_mesh(pos, uvs, tris)
         ours[name] = {'material': mat, 'pos': p, 'nrm': n, 'uv': u, 'idx': i}
     ref = read_glb(ref_path)
@@ -722,6 +789,7 @@ def compare(tri_path, fam_path, ref_path, textures=False):
                 dn = max(abs(a['nrm'][x[c]][q] - b['nrm'][yy[c]][q]) for c in range(3) for q in range(3))
                 r['nrm_max'] = max(r['nrm_max'], dn)
     r['props'] = sum(1 for k in ours if k.startswith('prop_'))
+    r['fences'] = fence_changes(tri_path, fam_path)
     r['tex'] = None
     if textures:
         import fam
@@ -740,6 +808,29 @@ def compare(tri_path, fam_path, ref_path, textures=False):
     r['ok'] = not (r['only_ours'] or r['only_ref'] or r['mesh_name'] or r['material'] or r['rotation'] or
                    r['tri_count'] or r['winding'] or r['pos_max'] > 0 or r['uv_max'] > 0 or
                    (r['tex'] and (r['tex']['differ'] or r['tex']['only_ref'] or r['tex']['only_ours'])))
+    return r
+
+
+def fence_changes(tri_path, fam_path):
+    """the intended fence differences of the EXE rule against the converter's: {'converter': n, 'exe': n,
+    'moved': n (bottom line elsewhere, > 1 mm), 'move_max': m, 'height': n, 'material': n, 'not_drawn': n,
+    'only_exe': n (a fence the converter lacks)}"""
+    def fences(rule):
+        out = {}
+        for name, mat, pos, _u, _t in track_meshes(tri_path, fam_path, fence_rule=rule):
+            if 'fence_' in name and name.startswith('terrain_chunk_'): out[name.split('fence_')[0]] = (mat, pos)
+        return out
+    conv, exe = fences('converter'), fences('exe')
+    r = {'converter': len(conv), 'exe': len(exe), 'moved': 0, 'move_max': 0.0, 'height': 0, 'material': 0,
+         'not_drawn': len(set(conv) - set(exe)), 'only_exe': len(set(exe) - set(conv))}
+    for k in set(conv) & set(exe):
+        (ma, pa), (mb, pb) = conv[k], exe[k]
+        if ma != mb: r['material'] += 1
+        mv = max(math.sqrt(sum((pa[i][q] - pb[i][q]) ** 2 for q in (0, 2))) + abs(pa[i][1] - pb[i][1])
+                 for i in range(0, len(pa), 2))
+        if mv > 1e-3: r['moved'] += 1; r['move_max'] = max(r['move_max'], mv)
+        ha, hb = pa[1][1] - pa[0][1], pb[1][1] - pb[0][1]
+        if abs(ha - hb) > 1e-6: r['height'] += 1
     return r
 
 
@@ -815,6 +906,11 @@ def main(a):
         for k in r['omitted']: om[k.split('_', 4)[4]] = om.get(k.split('_', 4)[4], 0) + 1
         print('  %-14s %d (intended: strips the game does not draw, untextured in the reference) %s' % (
             'omitted', len(r['omitted']), ' '.join('%s %d' % kv for kv in sorted(om.items()))))
+        fc = r['fences']
+        print('  %-14s %d converter / %d EXE (intended, EXE rules; compared above in the converter rule): moved %d '
+              '(max %.2f m), other height %d, other material %d, not drawn %d, only EXE %d' % (
+                  'fences', fc['converter'], fc['exe'], fc['moved'], fc['move_max'], fc['height'], fc['material'],
+                  fc['not_drawn'], fc['only_exe']))
         for k in ('only_ours', 'only_ref', 'mesh_name', 'material', 'rotation', 'tri_count', 'winding'):
             print('  %-14s %d %s' % (k, len(r[k]), r[k][:5] if r[k] else ''))
         print('  position max deviation %.3g m (%s)' % (r['pos_max'], r['pos_where']))

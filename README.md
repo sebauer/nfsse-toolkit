@@ -34,7 +34,7 @@ nfsse-enhanced.
 | `pbs.py` | PBS car specs (SIMDATA/CARSPECS/*.PBS): decode, field map, JSON export and rebuild |
 | `tri.py` | TRI track files (SIMDATA/MISC/<track>.TRI): reader for the "virtual road", JSON export |
 | `fam.py` | track texture families (SIMDATA/?TRACKFM/<track>_*.FAM): container reader, horizon, texture (by glb material name) and animated-prop export |
-| `track_glb.py` | track model exporter (terrain, fences, sprite and 3D props from the TRI and a FAM) laid out like the converter's glb; compare against a converter glb |
+| `track_glb.py` | track model exporter (terrain, fences, sprite and 3D props from the TRI and a FAM) laid out like the converter's glb, fences by the EXE's rules; compare against a converter glb |
 | `bnk.py` | EA sound banks (SIMDATA/SOUNDBNK/*.BNK): list the slots, export them as WAV |
 | `dash.py` | cockpit archives (SIMDATA/(G)DASH/<car>DH.FSH): export the dashboard art and its animation data |
 | `cfm.py` | car 3D models (SIMDATA/CARFAMS/<car>.CFM): ORIP reader, mesh export |

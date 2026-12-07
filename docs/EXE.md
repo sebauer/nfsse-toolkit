@@ -322,13 +322,56 @@ Static reading (CD EXE 7d21, same addresses as 86f8), 2026-12-06. Verified unles
   last character counted up per level (`A000`, `A001`, ...); a name not found at level 0 leaves NULL, at a later level
   the level before is copied. `0x5b1dc` looks a name up in upper case first, then in lower case. Before that
   `0x5b270` relabels every shape that has a pixel 255 (name not starting with `!`) to type `0x45` (transparent).
-  The circuit path also fills the fence ids from `ga%d0` (data `0x32e0`; not followed further).
+  The circuit path also fills the fence ids from `ga%d0` (data `0x32e0`), see "Fences" below.
 - **Draw sites** `0x593df`, `0x59f27`, `0x5a404`, `0x5a738`, `0x5ac47` (and the helper `0x58484`) read
   `[0x60cd8 + id × 32 + level × 4]` and **skip the polygon when the pointer is NULL**.
 
 So a terrain strip whose id names a letter its group lacks is not drawn at all (FORMATS.md "Terrain chunks" lists
 them: 577 strips on 10 tracks; `track_glb.py drawn_by_game` follows this rule). No group in the data has mip
 levels without level 0, so "not drawn at level 0 but at a far level" does not occur.
+
+### Fences
+
+Static reading (CD EXE 7d21), 2026-12-06; not traced in the emulator and not yet compared in the game. Verified in the
+code unless marked *inferred*. `track_glb.py` (`_fences`) follows these rules; the converter's rule (left A7, TR3 A8,
+height fixed per track, TR7 0.2 m inwards) was wrong on AL1 and TR6.
+
+- **Fence byte.** The block decoder `0x4eb00` copies TRKD bytes `+0x0c..+0x17` as the 12-byte header of the ring slot;
+  header `+1` is the chunk's fence byte f (FORMATS.md "Terrain chunks" `+0x0d`).
+- **Draw.** Far blocks `0x59f51`, near zone `0x5a266` and `0x5a783` (same code): if bit 7 is set, the left fence
+  is drawn with the pair table of the block's detail structure at `+0x10`; if bit 6, the right fence with `+0x08`.
+  Texture id = `(f & 0x1f) + 0x20`; bit 5 clear passes 1 as the height flag. Both call `0x59294` once per row
+  (pair index = segment & 3), where a row record of the detail structure says so (`+0xa` of the `0x14880` record ≠ 0).
+- **`0x59294`.** Height = `0x20000` (2.0 m) if the flag is set (bit 5 clear, `0x592a8`), else `0xe666` (0.9 m,
+  `0x592af`), added to y of copies of the pair's two vertices (`0x57434`, the queued block vertices); one quad per
+  row pair: the two bottom vertices and the two raised ones, textured with `[0x60cd8 + id × 32 + level × 4]`, skipped
+  when that pointer is NULL (`0x593df`), drawn through `[0x4c0d8]`. One texture per quad (= per segment) and v = 0 at
+  the top are *inferred* (the polygon / texture mapping of `[0x4c0d8]` was not followed).
+- **Which terrain point.** A pair is two vertex indices into the block's queued vertices (the per-row lists of the
+  structure; an index ≥ the vertex count is the next block's row 0). Detail structures: data `0x161bc` + n × 0x4c
+  (the row lists at `+0x18` = `0x161d4`), chosen by the detail table `0xd284` from the mode of the block's first node
+  (`0x4f841`). High detail (the near blocks), as points of the 11-point row (A2 right, A6..A10 left):
+
+  | Node mode | right | left, rows 0, 1, 2, 3, next 0 |
+  |---|---|---|
+  | 3, 4, 5, 6, 8, 10, 11, 19 | A2 | A7 |
+  | 1, 14, 15, 16, 17, 18 | A2 | A8 |
+  | 0 | A2 | A7, A8, A8, A8, A8 |
+  | 2 | A2 | A8, A8, A8, A8, A7 |
+  | 7, 9, 12, 13 (tunnels) | none | none (medium detail: A8 over two rows) |
+
+  Medium / low detail draw over two rows (pairs 1 and 3; pairs (0, 0) are empty). No fence of the 17 tracks lies in
+  modes 0, 2, 7, 9, 12 or 13 on the left; `track_glb.py` uses the high-detail table.
+- **Circuit textures.** `0x5b505`: base = TRI header `+0x28` // 3 × 3; ids base, base + 1, base + 2 get `ga00`,
+  `ga10`, `ga20` when the FAM has them (only `ga00` exists); every other fence id keeps the circuit terrain
+  texture `%02d%c0`. Open roads do not read `+0x28`.
+- **Effect on the data** (against the converter): left fences of AL1 chunks 68–84 (mode 1) move from A7 (the road
+  edge, 5 m) to A8, 8–15 m further out; TR6 chunks 137–146 (mode 18) up to 9 m (mean 4 m); TR3 is unchanged (all its fences are
+  in A8 modes). Height 0.9 m on every fence with bit 5 set (all except TR2, TR6 and 82 of AL1's 161). Texture: TR3
+  chunks 0–1 (id 57) show `0/19A0`; TR4 chunks 48–156 left (id 55 = `18B0`, missing in `TR4_001.FAM`) are not drawn
+  (*inferred* from the NULL rule; only ETRACKFM 001 checked, not seen in the game). AL1's ids 45 / 48 are the
+  converter's too. With these rules every fence point of the 17 tracks lies 0.6 m or more outside the node barrier
+  (the invisible wall); the converter's AL1 fence stood up to 6 m inside it.
 
 ### Draw distance above 28 (`draw` > 28, `exe.far_track`)
 

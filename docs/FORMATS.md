@@ -447,7 +447,7 @@ table. "EXE" = the use was read in the code, "data" = checked against the 17 fil
 | `0x0a` | u16 6 ? | |
 | `0x0c` | 3 × i32 position, 16.16 ? (0 or a few mm; y = −2.55 in TR3, 4.79 in TR4) | |
 | `0x24` | u32 size of the terrain chunks = count × 0x120 | data |
-| `0x28` | u32 fence texture id ? | |
+| `0x28` | u32 fence texture id of the circuits: the loader puts `ga00`/`ga10`/`ga20` on the terrain ids `h // 3 × 3` + 0/1/2 (EXE.md "Fences"); open roads: not read | EXE |
 | `0x2c` | 600 × u32 chunk offsets (0, 0x120, ...) | data |
 | `0x98c` | 2400 × 36-byte road nodes ("virtual road"); 4 × chunk count are used, the rest is zero or leftover data | EXE |
 | `0x15b0c` | 600 × 3 bytes, "AI speed records ?" (below) | data (layout only) |
@@ -526,7 +526,7 @@ only the texture id lookup was read in the EXE (EXE.md "Terrain textures").
 | `+0x04` | u32 `0x114` (record size − 12) | data |
 | `+0x08` | u32 0 | data |
 | `+0x0c` | u8 0 | data |
-| `+0x0d` | u8 fence: bit 7 left fence, bit 6 right fence, bits 0–5 fence texture id (the header's `+0x28` holds the id the files use most; AL1 uses 16, 45, 48 and the converter maps 16 to 48) | data (bits), converter (meaning) |
+| `+0x0d` | u8 fence: bit 7 left fence, bit 6 right fence, bit 5 low fence (0.9 m; clear: 2.0 m), bits 0–4 texture id − 0x20 (terrain texture id `0x20 + (f & 0x1f)`; circuits: the header's `+0x28` names the `ga00` id). Placement and drawing: EXE.md "Fences" | EXE |
 | `+0x0e` | 10 × u8 terrain texture ids: 0–4 the strips right of the node line from the inside out, 5–9 the strips left of it from the inside out | converter; id → shape: EXE |
 | `+0x18` | 4 rows (nodes 4c ... 4c + 3) × 11 points × 3 × i16 (x, y, z), 7 fraction bits, metres, world axes | converter |
 
@@ -538,9 +538,11 @@ The converter makes 2 triangles per quad (rows r, r+1 of columns k, k+1). Its ot
 `track_glb.py` (converter rules, not checked against the game): strip 0 uses other columns where the node mode is 7
 (A9-A2), 9 (A4-A7), 12 (A4-A8) or 13 (A5-A8), tunnels (CL2, AL3, ...); a lane split (mode 0) drops A8 and
 doubles A1 (the copy moved 1 % towards A0) in that row, a lane merge (mode 2, first row of a chunk) does the same
-with A7 in the next chunk's joining row; uv u = row / 2, v = 0 / 1 per strip side; fences are vertical strips at A7
-(left; TR3 A8) and A2 (right) through the rows without the lane-split doubling, 1 m high (AL1, TR2, TR6 2 m, TR7 1.5 m and 0.2 m
-inwards).
+with A7 in the next chunk's joining row; uv u = row / 2, v = 0 / 1 per strip side. Fences follow the game's EXE, not
+the converter (EXE.md "Fences"): vertical strips through the rows without the lane-split doubling, right at A2, left
+at A7 or A8 by the node mode, 2.0 or 0.9 m high by bit 5 of the fence byte. (The converter put the left fence at A7,
+TR3 A8, with a fixed height per track: 1 m, AL1 / TR2 / TR6 2 m, TR7 1.5 m and 0.2 m inwards; `track_glb.py compare`
+still checks that rule against its glbs.)
 
 Texture ids: open roads id = 3 × group + letter (0 A, 1 B, 2 C), material `background/<group>/<letter>000` = FAM
 part 0 entry `group`, shape `<letter>000` (`?001`... are its mip levels); circuits (part 0 has one FSH)
