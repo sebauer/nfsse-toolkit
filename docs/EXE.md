@@ -334,7 +334,7 @@ levels without level 0, so "not drawn at level 0 but at a far level" does not oc
 
 Static reading (CD EXE 7d21), 2026-12-06; not traced in the emulator and not yet compared in the game. Verified in the
 code unless marked *inferred*. `track_glb.py` (`_fences`) follows these rules; the converter's rule (left A7, TR3 A8,
-height fixed per track, TR7 0.2 m inwards) was wrong on AL1 and TR6.
+height fixed per track, TR7 0.2 m inwards) was wrong on AL1 and TR6 and is no longer reproduced.
 
 - **Fence byte.** The block decoder `0x4eb00` copies TRKD bytes `+0x0c..+0x17` as the 12-byte header of the ring slot;
   header `+1` is the chunk's fence byte f (FORMATS.md "Terrain chunks" `+0x0d`).

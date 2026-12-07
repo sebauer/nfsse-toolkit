@@ -110,7 +110,7 @@ exports them; the converter's glb only has the first. Its textures match the `00
 
 **Painted shadows.** The game draws unlit, so the tracks paint a roof's shadow into the terrain under it: the road (and
 some walls) under a bridge, an arch or in a tunnel use texture ids of their own whose pictures are darker copies of the
-open road's (CY1 `2/A000` = `1/A000` × 0.57, correlation 0.977). Found by `track_glb.py shadows` (dark texture on chunks
+open road's (CY1 `2/A000` = `1/A000` × 0.57, correlation 0.977). Found by `track_glb.py shadows` (`painted_shadows.py`; dark texture on chunks
 whose nodes are mostly tunnel modes 4, 7, 9, 12, 13, twin on open road, same size, RGB correlation ≥ 0.87, factor
 < 0.9): AL1, AL3, CL2 (long tunnels, k 0.27 ... 0.66), CY1, CY2 (bridges, k 0.53 ... 0.59), TR1, TR5 (rock arches,
 k 0.69 ... 0.80); the T / R variants repaint both pictures (their copies often no longer correlate) and take the 001
@@ -555,7 +555,7 @@ with A7 in the next chunk's joining row; uv u = row / 2, v = 0 / 1 per strip sid
 the converter (EXE.md "Fences"): vertical strips through the rows without the lane-split doubling, right at A2, left
 at A7 or A8 by the node mode, 2.0 or 0.9 m high by bit 5 of the fence byte. (The converter put the left fence at A7,
 TR3 A8, with a fixed height per track: 1 m, AL1 / TR2 / TR6 2 m, TR7 1.5 m and 0.2 m inwards; `track_glb.py compare`
-still checks that rule against its glbs.)
+lists the fences of both by chunk and side but no longer compares them node by node.)
 
 Texture ids: open roads id = 3 × group + letter (0 A, 1 B, 2 C), material `background/<group>/<letter>000` = FAM
 part 0 entry `group`, shape `<letter>000` (`?001`... are its mip levels); circuits (part 0 has one FSH)
@@ -583,12 +583,12 @@ hairpin legs (nodes about 1280–1355 and 1424–1495, strip columns 0–9) lies
 apart in height, and cuts through or floats over the other leg's ground; AL2 / AL22 have the same at nodes 1652–1680
 against 1740–1772 (strips 0–1, up to 29 m apart, partly crossing). The game never shows a pair: it draws from the
 viewer's block forward (EXE.md "Track rendering internals"; at node 1313 chunk 362 is 34 blocks ahead, beyond the
-stock 28; the 44-block Enhanced build would reach it, not checked in the game). `track_glb.py` (`overlaps()`) finds
+stock 28; the 44-block Enhanced build would reach it, not checked in the game). `track_overlaps.py` (`overlaps()`) finds
 every terrain triangle pair of chunks more than 24 nodes apart that overlaps in plan with a height difference below
 30 m somewhere in the overlap (or crossing): CL3 186 strips, AL2 / AL22 28 strips, no other track. The next pairs
 are far apart (CL3 strip 0 of chunks 229–231 is 124–141 m from the road of nodes 1824–1836, AL2 44 m and more) and
 are left alone. `export` cuts each such triangle along the other one's outline into `<strip>_over<k>` meshes, and
-`intrusions` lists them with the chunks they overlap, plus the fences and props whose foot stands over the other
+`track_glb.py overlaps` lists them with the chunks they overlap, plus the fences and props whose foot stands over the other
 leg's terrain (CL3: 10 fences, 59 props, e.g. the house `prop_795` at node 1427): NFSSE Reloaded shows each listed
 mesh only while the camera is nearer (in nodes) to its chunk than to the chunks it overlaps, so exactly one leg is
 drawn at every place, without holes; on CL3 all switches happen at camera nodes 1387–1393, the nearest switching

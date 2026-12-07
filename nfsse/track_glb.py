@@ -5,15 +5,19 @@ used before.
 Parts of this file are derived from that converter, https://github.com/AndyGura/nfs-resources-converter (by AndyGura,
 Apache License 2.0, LICENSES/Apache-2.0.txt; read at commit 28381ed): the terrain, lane split / merge, tunnel strip,
 prop placement, naming and texture coordinate rules follow it closely, quirks included. Changed: rewritten
-for the standard library, glb written directly (no OBJ / Blender), and the differences below. The rest of the toolkit's
-MIT licence applies to our own parts. Deliberate differences: terrain strips the game does not draw (their texture id
-names a shape the FAM lacks, EXE rule in drawn_by_game) are left out; the converter's glb has them as untextured
-(white) surfaces. The fence rules (side, terrain column, height, texture) come from the game's EXE (docs/EXE.md
-"Fences"), not from the converter; its fence rule is kept only as the reference for `compare` (fence_rule='converter').
+for the standard library, glb written directly (no OBJ / Blender; glb_write.py, which holds the axis and uv rules of
+that pipeline), and the differences below. The rest of the toolkit's MIT licence applies to our own parts. Deliberate
+differences: terrain strips the game does not draw (their texture id names a shape the FAM lacks, EXE rule in
+drawn_by_game) are left out; the converter's glb has them as untextured (white) surfaces. The fence rules (side,
+terrain column, height, texture) come from the game's EXE (docs/EXE.md "Fences"), not from the converter.
 Terrain triangles that overlap the terrain of a far-away road part are cut along its outline into extra meshes
-'<strip>_over<k>' (overlaps(); export only, for NFSSE Reloaded's per-leg display). Painted shadows (darker copies of
-open-road textures under bridges, arches and in tunnels, listed in painted_shadows.json) get their bright twin's
-picture in the glb (shadows(), fam.unpaint; export only, compare lists them).
+'<strip>_over<k>' (track_overlaps.py; export only, for NFSSE Reloaded's per-leg display). Painted shadows (darker
+copies of open-road textures under bridges and arches, listed in painted_shadows.json) get their bright twin's
+picture in the glb (painted_shadows.py, fam.unpaint; export only, compare lists them).
+
+Modules: track_glb.py (this file: terrain, fences, props, export, the command line), glb_write.py (glb writer and
+reader), track_overlaps.py (overlap split), painted_shadows.py (painted shadow search), track_compare.py (compare,
+shapes, famdiff).
 
   python3 track_glb.py export  <track.TRI> <track.FAM> <out.glb> [--no-textures]
                                    terrain strips, fences and props as glb; textures embedded when numpy and Pillow
@@ -22,15 +26,15 @@ picture in the glb (shadows(), fam.unpaint; export only, compare lists them).
                                    our model against the converter's glb, node by node: names, material, triangle
                                    count, corner positions, UVs, winding, normals; --textures: embedded textures
                                    pixel by pixel (numpy, Pillow); the left-out strips are listed as intended;
-                                   fences are compared in the converter's rule and the EXE rule's changes are
-                                   counted as intended; the overlap split of export is checked by plan area
+                                   fences (EXE rule against the converter's) are listed by chunk and side, not
+                                   compared node by node; the overlap split of export is checked by plan area
                                    (overlap_changes); exit 1 on any other difference
-  python3 track_glb.py intrusions <track.TRI> <track.FAM> [<out.json>]
+  python3 track_glb.py overlaps <track.TRI> <track.FAM> [<out.json>]
                                    the meshes over the terrain of far-away road parts (CL3, AL2 / AL22), see
-                                   overlaps(); as JSON for NFSSE Reloaded (tracks/<T>/<T>_intrusions.json)
+                                   track_overlaps.py; as JSON for NFSSE Reloaded (tracks/<T>/<T>_overlaps.json)
   python3 track_glb.py shadows <SIMDATA dir> [<out.json> | --write]
                                    painted shadows (darker copies of open-road textures under roofs) of every track
-                                   and FAM (001, T01, R01), see shadows(); --write updates the reviewed list
+                                   and FAM (001, T01, R01), see painted_shadows.py; --write updates the reviewed list
                                    painted_shadows.json (keeps hand-made entries), which export follows
   python3 track_glb.py shapes  <track.TRI> <track.FAM>
                                    the terrain materials against the FAM's part 0 shapes (which ones do not exist)
@@ -47,16 +51,19 @@ foreground/0/<slot>00), prop_<i>_<submesh> for 3D models (FAM part 3 ORIP, mater
 flat normals, every node rotated +90 degrees about y, vertices baked in place (no node translation). Mesh vertices are
 (x, y, -z) of the TRI coordinates, so the world position after the node rotation is (-z, y, -x).
 """
-import json, math, os, struct, sys
+import math, os, struct, sys
+
+if __name__ == '__main__':
+    sys.modules.setdefault('track_glb', sys.modules['__main__'])    # the helper modules import this one by name
 
 import tri
+import track_overlaps
+from glb_write import Glb, flat_mesh
 
 TERRAIN_CHUNK = 0x120           # 'TRKD' record
 ROWS, COLS = 4, 11              # one row per node, 11 points: A0, A1..A5 to the right, A6..A10 to the left
 FIX7 = 128.0                    # terrain offsets: i16 with 7 fraction bits, metres
 FIX16 = 65536.0
-# node rotation of the converter's glb (Blender: OBJ imported Forward X / Up Z, exported +Y up), float32 values
-NODE_ROTATION = [0, 0.7071067094802856, 0, 0.7071068286895752]
 # node modes that move the first strip (converter names: 7 right_tunnel_A9_A2, 9 left_tunnel_A4_A7,
 # 12 left_tunnel_A4_A8, 13 left_tunnel_A5_A8): (column of the outer edge, column of the inner edge) in matrix order
 STRIP0_COLUMNS = {7: (1, 7), 9: (9, 3), 12: (9, 2), 13: (10, 2)}
@@ -135,16 +142,6 @@ def fence_material(f, closed, header28, shapes=None, track=''):
     return texture_name(tid, closed)
 
 
-def converter_fence(track, f, closed):
-    """the converter's fence rule, only the reference for compare: (material, height, left column, right column,
-    inward shift in m) or None. Side from bits 7 / 6, columns A7 (TR3 A8) and A2, height fixed per track, texture
-    f & 0x3f (AL1 16 -> 48), circuits ga00, TR7 0.2 m towards the road."""
-    if not (f & 0x3f or f & 0xc0): return None
-    if closed: mat = 'background/0/GA00' if track in ('TR3', 'TR4', 'TR5') else 'background/0/ga00'
-    else: mat = texture_name((f & 0x3f) * (3 if track == 'AL1' and f & 0x3f == 16 else 1), closed)
-    h = {'TR1': 1, 'TR3': 1, 'AL1': 2, 'TR2': 2, 'TR6': 2, 'TR7': 1.5}.get(track, 1)
-    return mat, h, 2 if track == 'TR3' else 3, 7, 0.2 if track == 'TR7' else 0.0
-
 
 def _add(a, b): return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
 
@@ -193,7 +190,7 @@ class Chunk:
                 self.merge = True
 
 
-def _strip_meshes(c, chunk, nxt, closed, track, header28=0, shapes=None, fence_rule='exe'):
+def _strip_meshes(c, chunk, nxt, closed, track, header28=0, shapes=None):
     """the converter's 10 terrain strips (and fences) of one chunk -> [(name, material, positions, uvs, triangles)]
     in TRI coordinates"""
     m = [list(r) for r in chunk.build]
@@ -220,11 +217,11 @@ def _strip_meshes(c, chunk, nxt, closed, track, header28=0, shapes=None, fence_r
         uvs = [((x % rows) / 2, (0 if x < rows else 1) if s < rows else (1 if x < rows else 0)) for x in range(2 * rows)]
         mat = names[s - 5 if s >= 5 else 9 - s]
         out.append(('terrain_chunk_%d_%d_%s' % (c, s, mat), mat, pos, uvs, tris))
-    out += _fences(c, chunk, nxt, closed, track, header28, shapes, fence_rule)
+    out += _fences(c, chunk, nxt, closed, track, header28, shapes)
     return out
 
 
-def _fences(c, chunk, nxt, closed, track, header28, shapes=None, fence_rule='exe'):
+def _fences(c, chunk, nxt, closed, track, header28, shapes=None):
     """the fence strips of one chunk -> [(name, material, positions, uvs, triangles)]: one quad per row pair, bottom
     at the row's fence point, top straight above it (+ height in y); uv u = row, v 1 at the bottom, 0 at the top
     (one texture per segment, docs/EXE.md "Fences")"""
@@ -232,33 +229,21 @@ def _fences(c, chunk, nxt, closed, track, header28, shapes=None, fence_rule='exe
     fm = [list(r) for r in chunk.matrix]
     if nxt is not None: fm = [nxt.matrix[-1]] + fm
     rows = len(fm)
+    if not f & 0xc0: return []
+    mat, h = fence_material(f, closed, header28, shapes, track), fence_height(f)
+    mode = chunk.nodes[0]['mode']
     sides = []
-    if fence_rule == 'converter':
-        cf = converter_fence(track, f, closed)
-        if cf is None: return []
-        mat, h, lk, rk, shift = cf
-        if f & 0x80: sides.append(('left', [lk] * rows))
-        if f & 0x40: sides.append(('right', [rk] * rows))
-    else:
-        if not f & 0xc0: return []
-        mat, h, shift = fence_material(f, closed, header28, shapes, track), fence_height(f), 0.0
-        mode = chunk.nodes[0]['mode']
-        for side, bit, table in (('left', 0x80, FENCE_LEFT), ('right', 0x40, FENCE_RIGHT)):
-            pts = table.get(mode)
-            if not f & bit or pts is None: continue
-            # fm[j] is game row 4 - j (row 4 = the next chunk's row 0); without a next chunk fm[j] is row 3 - j
-            off = 4 if nxt is not None else 3
-            sides.append((side, [POINT_COLUMN[pts[off - j]] for j in range(rows)]))
+    for side, bit, table in (('left', 0x80, FENCE_LEFT), ('right', 0x40, FENCE_RIGHT)):
+        pts = table.get(mode)
+        if not f & bit or pts is None: continue
+        # fm[j] is game row 4 - j (row 4 = the next chunk's row 0); without a next chunk fm[j] is row 3 - j
+        off = 4 if nxt is not None else 3
+        sides.append((side, [POINT_COLUMN[pts[off - j]] for j in range(rows)]))
     out = []
     for side, cols in sides:
         pos = []
         for r in range(rows):
-            k = cols[r]
-            p = fm[r][k]
-            if shift:       # converter (TR7): towards the road (z-fighting with TR7's walls)
-                q = fm[r][k + 1 if k < 5 else k - 1]
-                w = shift / _dist(q, p)
-                p = tuple(p[a] * (1 - w) + q[a] * w for a in range(3))
+            p = fm[r][cols[r]]
             pos += [p, (p[0], p[1] + h, p[2])]
         tris = []
         for r in range(rows - 1):
@@ -268,7 +253,7 @@ def _fences(c, chunk, nxt, closed, track, header28, shapes=None, fence_rule='exe
     return out
 
 
-def terrain(d, track, shapes=None, omitted=None, fence_rule='exe'):
+def terrain(d, track, shapes=None, omitted=None):
     """all terrain meshes of a TRI: [(name, material, positions (TRI x, y, z), uvs, triangles)]. With shapes
     (fam_shapes of the FAM): strips the game does not draw (drawn_by_game) are left out and their names appended to
     omitted (a list), as the converter's model has them (untextured) and ours does not."""
@@ -279,8 +264,8 @@ def terrain(d, track, shapes=None, omitted=None, fence_rule='exe'):
     out = []
     for i, ch in enumerate(cs):
         nxt = cs[i + 1] if i + 1 < len(cs) else (cs[0] if t['closed'] else None)
-        for m in _strip_meshes(i, ch, nxt, t['closed'], track, t['fence_texture'], shapes, fence_rule):
-            if shapes is not None and (fence_rule == 'exe' or 'fence_' not in m[0]) and not drawn_by_game(shapes, m[1]):
+        for m in _strip_meshes(i, ch, nxt, t['closed'], track, t['fence_texture'], shapes):
+            if shapes is not None and not drawn_by_game(shapes, m[1]):
                 if omitted is not None: omitted.append(m[0])
                 continue
             out.append(m)
@@ -496,493 +481,29 @@ def props(d, fam_bytes, closed):
     return out
 
 
-def track_meshes(tri_path, fam_path, omitted=None, fence_rule='exe'):
+def track_meshes(tri_path, fam_path, omitted=None):
     """terrain and fences (without the strips the game does not draw, see drawn_by_game; their names go to omitted)
-    and props of a track; fence_rule 'converter': the converter's fences (all kept), the reference for compare"""
+    and props of a track"""
     d = open(tri_path, 'rb').read()
     closed = struct.unpack_from('<H', d, 4)[0] != 0
     fam_bytes = open(fam_path, 'rb').read() if fam_path else None
     shapes = fam_shapes(fam_bytes) if fam_bytes is not None else None
-    return terrain(d, track_name(tri_path), shapes, omitted, fence_rule) + props(d, fam_bytes, closed)
+    return terrain(d, track_name(tri_path), shapes, omitted) + props(d, fam_bytes, closed)
 
 
-# ---- terrain of far-away road parts that overlaps (both legs of a hairpin) ----
-# The game draws only a window of blocks from the viewer's block forward (docs/EXE.md "Track rendering internals"), so
-# it never shows two terrain strips of far-apart road parts at once. Reloaded draws everything; where such strips
-# overlap in plan view (CL3's lighthouse hairpin, AL2 1652-1680 / 1740-1772) they cut through each other or float over
-# the other leg's ground. overlaps() splits every terrain triangle of such a pair along the other one's outline (in
-# plan): the overlapped piece goes to a mesh '<strip name>_over<k>' that NFSSE Reloaded shows only while the camera is
-# nearer (in nodes) to the strip's chunk than to every chunk it overlaps; the rest keeps the strip's name and is always
-# shown. So at every point exactly one leg's terrain is drawn and none is missing (no holes). Fences and props that
-# stand over another leg's terrain get the same rule as a whole.
-
-OVERLAP_FAR = 24        # nodes between the two chunks' node ranges (4c ... 4c + 4); nearer pairs are one leg
-OVERLAP_HMAX = 30.0     # m: a pair counts when the height difference somewhere in the overlap is below this (or the
-                        # two cross). Data: CL3 has pairs up to 20 m, then 124-141 m (strip 0 of chunks 229-231 far
-                        # above the road of 1824-1836, left alone); AL2 up to 29 m, then 44 m and more
-OVERLAP_MIN_AREA = 0.01 # m2 of plan overlap of a triangle pair
-OVERLAP_CELL = 16.0     # grid cell (m) of the triangle search
-
-
-def _range_dist(a, b, count, closed):
-    """node distance between the node ranges a = (lo, hi) and b (circuits wrap)"""
-    def d(x, y):
-        v = abs(x - y)
-        return min(v, count - v) if closed else v
-    if closed:
-        ins = lambda n, r: (n - r[0]) % count <= (r[1] - r[0])
-    else:
-        ins = lambda n, r: r[0] <= n <= r[1]
-    if ins(a[0], b) or ins(a[1], b) or ins(b[0], a): return 0
-    return min(d(x, y) for x in a for y in b)
-
-
-def _clip(poly, a, b, keep_left=True):
-    """convex polygon (plan points) cut by the line a -> b; keeps the left side (or the right one)"""
-    out = []
-    n = len(poly)
-    for i in range(n):
-        p, q = poly[i], poly[(i + 1) % n]
-        sp = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
-        sq = (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])
-        if not keep_left: sp, sq = -sp, -sq
-        if sp >= 0: out.append(p)
-        if (sp >= 0) != (sq >= 0):
-            t = sp / (sp - sq)
-            out.append((p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t))
-    return out
-
-
-def _area2(poly):
-    """signed plan area (counter-clockwise positive in (x, z))"""
-    n = len(poly)
-    return 0.5 * sum(poly[i][0] * poly[(i + 1) % n][1] - poly[(i + 1) % n][0] * poly[i][1] for i in range(n))
-
-
-class _Tri:
-    """one terrain triangle in plan view: ccw plan corners, plane y = a x + b z + c, barycentric map"""
-
-    def __init__(s, c, s_, k, pts, uvs):
-        s.chunk, s.strip, s.k, s.pts, s.uvs = c, s_, k, pts, uvs
-        s.p2 = [(p[0], p[2]) for p in pts]
-        s.area = _area2(s.p2)
-        s.flip = s.area < 0
-        s.ccw = s.p2[::-1] if s.flip else s.p2
-        (x1, z1), (x2, z2), (x3, z3) = s.p2
-        s.den = (z2 - z3) * (x1 - x3) + (x3 - x2) * (z1 - z3)
-        xs = [p[0] for p in s.p2]; zs = [p[1] for p in s.p2]
-        s.bb = (min(xs), max(xs), min(zs), max(zs))
-
-    def bary(s, x, z):
-        (x1, z1), (x2, z2), (x3, z3) = s.p2
-        l1 = ((z2 - z3) * (x - x3) + (x3 - x2) * (z - z3)) / s.den
-        l2 = ((z3 - z1) * (x - x3) + (x1 - x3) * (z - z3)) / s.den
-        return l1, l2, 1 - l1 - l2
-
-    def at(s, x, z):
-        """3D point and uv of the plan point (x, z) on the triangle"""
-        w = s.bary(x, z)
-        y = sum(w[i] * s.pts[i][1] for i in range(3))
-        return (x, y, z), tuple(sum(w[i] * s.uvs[i][q] for i in range(3)) for q in range(2))
-
-    def height(s, x, z):
-        w = s.bary(x, z)
-        return sum(w[i] * s.pts[i][1] for i in range(3))
-
-
-def _overlap_pairs(ts, count, closed):
-    """triangle pairs (i, j) of far-apart chunks that overlap in plan with less than OVERLAP_HMAX height difference
-    somewhere in the overlap (or crossing)"""
-    grid = {}
-    for k, t in enumerate(ts):
-        if abs(t.area) < 1e-3: continue          # (near) vertical: not split
-        for gx in range(math.floor(t.bb[0] / OVERLAP_CELL), math.floor(t.bb[1] / OVERLAP_CELL) + 1):
-            for gz in range(math.floor(t.bb[2] / OVERLAP_CELL), math.floor(t.bb[3] / OVERLAP_CELL) + 1):
-                grid.setdefault((gx, gz), []).append(k)
-    far, seen, out = {}, set(), []
-    for ks in grid.values():
-        for x in range(len(ks)):
-            for y in range(x + 1, len(ks)):
-                i, j = ks[x], ks[y]
-                if (i, j) in seen: continue
-                seen.add((i, j))
-                a, b = ts[i], ts[j]
-                cc = (a.chunk, b.chunk)
-                if cc not in far:
-                    far[cc] = _range_dist((4 * a.chunk, 4 * a.chunk + 4), (4 * b.chunk, 4 * b.chunk + 4),
-                                          count, closed) > OVERLAP_FAR
-                if not far[cc]: continue
-                if a.bb[1] < b.bb[0] or b.bb[1] < a.bb[0] or a.bb[3] < b.bb[2] or b.bb[3] < a.bb[2]: continue
-                poly = a.ccw
-                for e in range(3):
-                    poly = _clip(poly, b.ccw[e], b.ccw[(e + 1) % 3])
-                    if len(poly) < 3: break
-                if len(poly) < 3 or _area2(poly) < OVERLAP_MIN_AREA: continue
-                dh = [b.height(*p) - a.height(*p) for p in poly]
-                if min(dh) <= 0 <= max(dh) or min(abs(h) for h in dh) < OVERLAP_HMAX: out.append((i, j))
-    return out
-
-
-def _split(t, others):
-    """convex plan pieces of triangle t, each with the set of chunks of the triangles in `others` covering it"""
-    pieces = [(t.ccw, frozenset())]
-    for o in others:
-        nxt = []
-        for poly, ps in pieces:
-            rem = poly
-            for e in range(3):
-                a, b = o.ccw[e], o.ccw[(e + 1) % 3]
-                out = _clip(rem, a, b, keep_left=False)
-                if len(out) >= 3 and _area2(out) > 1e-6: nxt.append((out, ps))
-                rem = _clip(rem, a, b)
-                if len(rem) < 3: break
-            if len(rem) >= 3 and _area2(rem) > 1e-6: nxt.append((rem, ps | {o.chunk}))
-        pieces = nxt
-    return pieces
-
-
-def _covered_by(pts2, ts, grid, own, count, closed, base_y):
-    """chunks of far terrain triangles under any of the plan points (height within OVERLAP_HMAX of base_y)"""
-    out = set()
-    for (x, z), y0 in zip(pts2, base_y):
-        for k in grid.get((math.floor(x / OVERLAP_CELL), math.floor(z / OVERLAP_CELL)), ()):
-            t = ts[k]
-            if t.chunk in out or abs(t.area) < 1e-3: continue
-            if min(t.bary(x, z)) < -1e-6: continue
-            if abs(t.height(x, z) - y0) >= OVERLAP_HMAX: continue
-            if _range_dist(own, (4 * t.chunk, 4 * t.chunk + 4), count, closed) > OVERLAP_FAR: out.add(t.chunk)
-    return out
-
-
-def overlaps(meshes, count, closed, prop_node=None):
-    """split the terrain strips of `meshes` (track_meshes) where far-apart road parts overlap (see above).
-    -> (new mesh list, entries [{name, chunk, nodes [lo, hi], partners [[lo, hi], ...]}]). Terrain: one entry per
-    '_over<k>' piece (the chunks it overlaps); fences and props (prop_node {prop index: node}) as a whole when a
-    point of their foot lies over far terrain. A mesh is shown while the camera node is nearer to `nodes` than to
-    every partner range (equal: the lower range wins); without an entry always."""
-    ts, owner = [], []
-    for mi, (name, mat, pos, uvs, tris) in enumerate(meshes):
-        if not name.startswith('terrain_chunk_') or 'fence_' in name: continue
-        c, s = (int(x) for x in name.split('_')[2:4])
-        for k, tr in enumerate(tris):
-            ts.append(_Tri(c, s, k, [pos[i] for i in tr], [uvs[i] for i in tr])); owner.append(mi)
-    others = {}
-    for i, j in _overlap_pairs(ts, count, closed):
-        others.setdefault(i, []).append(ts[j]); others.setdefault(j, []).append(ts[i])
-    split = {}                                  # mesh index -> {triangle index: pieces}
-    for i, os_ in others.items():
-        split.setdefault(owner[i], {})[ts[i].k] = _split(ts[i], os_)
-    out, entries = [], []
-    for mi, m in enumerate(meshes):
-        if mi not in split: out.append(m); continue
-        name, mat, pos, uvs, tris = m
-        c = int(name.split('_')[2])
-        groups = {frozenset(): ([], [], [])}     # partner chunks -> positions, uvs, triangles
-        for k, tr in enumerate(tris):
-            if k not in split[mi]:
-                g = groups[frozenset()]
-                for i in tr: g[0].append(pos[i]); g[1].append(uvs[i])
-                n = len(g[0]); g[2].append((n - 3, n - 2, n - 1))
-                continue
-            t = _Tri(c, 0, k, [pos[i] for i in tr], [uvs[i] for i in tr])
-            for poly, ps in split[mi][k]:
-                g = groups.setdefault(ps, ([], [], []))
-                base = len(g[0])
-                for x, z in poly:
-                    p, uv = t.at(x, z); g[0].append(p); g[1].append(uv)
-                for q in range(1, len(poly) - 1):
-                    g[2].append((base, base + q + 1, base + q) if t.flip else (base, base + q, base + q + 1))
-        for n, ps in enumerate(sorted(groups, key=lambda p: sorted(p))):
-            gp, gu, gt = groups[ps]
-            if not gt: continue
-            nm = name if not ps else '%s_over%d' % (name, n)
-            out.append((nm, mat, gp, gu, gt))
-            if ps:
-                entries.append({'name': nm, 'chunk': c, 'nodes': [4 * c, 4 * c + 4],
-                                'partners': [[4 * p, 4 * p + 4] for p in sorted(ps)]})
-    # fences and props over far terrain: shown with their chunk's leg
-    grid = {}
-    for k, t in enumerate(ts):
-        for gx in range(math.floor(t.bb[0] / OVERLAP_CELL), math.floor(t.bb[1] / OVERLAP_CELL) + 1):
-            for gz in range(math.floor(t.bb[2] / OVERLAP_CELL), math.floor(t.bb[3] / OVERLAP_CELL) + 1):
-                grid.setdefault((gx, gz), []).append(k)
-    feet = {}                                    # entry name -> (chunk, points)
-    for name, mat, pos, uvs, tris in out:
-        if name.startswith('terrain_chunk_') and 'fence_' in name:
-            feet[name] = (int(name.split('_')[2]), pos[0::2])      # bottom points (pos: bottom, top per row)
-        elif name.startswith('prop_') and prop_node is not None:
-            i = int(name.split('_')[1])         # a prop as a whole: prop_<i>, prop_<i>_2, prop_<i>_<submesh>
-            if i in prop_node: feet.setdefault('prop_%d' % i, (prop_node[i] // 4, []))[1].extend(pos)
-    for name, (c, pts) in feet.items():
-        if name.startswith('prop_'):
-            y0 = min(p[1] for p in pts)
-            pts = [p for p in pts if p[1] < y0 + 0.5]
-        own = (4 * c, 4 * c + 4)
-        ps = _covered_by([(p[0], p[2]) for p in pts], ts, grid, own, count, closed, [p[1] for p in pts])
-        if ps:
-            entries.append({'name': name, 'chunk': c, 'nodes': list(own),
-                            'partners': [[4 * p, 4 * p + 4] for p in sorted(ps)]})
-    return out, entries
-
-
-def track_overlaps(tri_path, fam_path):
-    """track_meshes split by overlaps() -> (meshes, entries)"""
+def track_meshes_split(tri_path, fam_path):
+    """track_meshes split by track_overlaps.overlaps() -> (meshes, entries)"""
     d = open(tri_path, 'rb').read()
     t = tri.parse(d)
     _descr, placed = prop_tables(d)
     pn = {i: p['node'] for i, p in enumerate(placed) if 0 <= p['node'] < len(t['nodes'])}
-    return overlaps(track_meshes(tri_path, fam_path), len(t['nodes']), t['closed'], pn)
+    return track_overlaps.overlaps(track_meshes(tri_path, fam_path), len(t['nodes']), t['closed'], pn)
 
 
-def intrusions_export(tri_path, fam_path, out_path):
-    """the overlaps() entries as JSON for NFSSE Reloaded (tracks/<T>/<T>_intrusions.json, next to the glb)"""
-    _m, entries = track_overlaps(tri_path, fam_path)
-    js = {'track': os.path.basename(tri_path).split('.')[0].upper(),
-          'rule': 'meshes over the terrain of road parts more than %d nodes away (height difference below %g m '
-                  'somewhere): show a mesh only while the camera node is nearer to its `nodes` than to each of '
-                  'its `partners` (equal distance: the lower range wins)' % (OVERLAP_FAR, OVERLAP_HMAX),
-          'meshes': entries}
-    with open(out_path, 'w') as f: json.dump(js, f, indent=1)
-    return js
-
-
-def glb_local(p):
-    """mesh coordinates of a TRI point (the node rotation then makes it (-z, y, -x))"""
-    return (p[0], p[1], -p[2])
-
-
-def _f32(v): return struct.unpack('<f', struct.pack('<f', v))[0]
-
-
-def flat_mesh(pos, uvs, tris):
-    """Blender-like flat shading: one normal per triangle, a vertex shared only by corners with the same position
-    index, normal and uv. -> positions, normals, uvs, indices (glb mesh coordinates)"""
-    loc = [tuple(_f32(c) for c in glb_local(p)) for p in pos]
-    keys, index = {}, []
-    for t in tris:
-        a, b, c = (loc[i] for i in t)
-        u = [b[k] - a[k] for k in range(3)]; v = [c[k] - a[k] for k in range(3)]
-        n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
-        ln = math.sqrt(sum(x * x for x in n))
-        n = tuple(_f32(x / ln) for x in n) if ln else (0.0, 1.0, 0.0)     # zero area: up, as Blender writes it
-        for i in t:
-            k = (i, n, uvs[i])
-            if k not in keys: keys[k] = len(keys)
-            index.append(keys[k])
-    order = sorted(keys, key=lambda k: (k[0], keys[k]))
-    # uv as the OBJ round trip stores it: v written as 1 - v, read as float32, exported as 1 - that in float32
-    fuv = lambda uv: (_f32(uv[0]), _f32(1 - _f32(1 - uv[1])))      # Blender writes vertices in source order
-    remap = {keys[k]: j for j, k in enumerate(order)}
-    return ([loc[k[0]] for k in order], [k[1] for k in order], [fuv(k[2]) for k in order], [remap[i] for i in index])
-
-
-class Glb:
-    def __init__(s):
-        s.buf = bytearray(); s.views = []; s.acc = []; s.meshes = []; s.nodes = []
-        s.mats = []; s.matidx = {}; s.images = []; s.textures = []; s.pngidx = {}
-
-    def _view(s, data, target=None):
-        while len(s.buf) % 4: s.buf.append(0)
-        v = {'buffer': 0, 'byteOffset': len(s.buf), 'byteLength': len(data)}
-        if target: v['target'] = target
-        s.views.append(v); s.buf += data
-        return len(s.views) - 1
-
-    def _acc(s, vals, n, typ, comp='f', target=34962, bounds=False):
-        flat = [c for v in vals for c in v] if n > 1 else vals
-        view = s._view(struct.pack('<%d%s' % (len(flat), comp), *flat), target)
-        a = {'bufferView': view, 'componentType': {'f': 5126, 'H': 5123, 'I': 5125}[comp], 'count': len(vals),
-             'type': typ}
-        if bounds:
-            a['min'] = [min(v[k] for v in vals) for k in range(n)]; a['max'] = [max(v[k] for v in vals) for k in range(n)]
-        s.acc.append(a)
-        return len(s.acc) - 1
-
-    def material(s, name, png=None, image_name=None):
-        if name not in s.matidx:
-            m = {'name': name, 'doubleSided': True, 'extensions': {'KHR_materials_specular': {'specularFactor': 0}},
-                 'pbrMetallicRoughness': {'metallicFactor': 0}}
-            if png is not None:
-                # one image for identical pictures of the same shape name, as the converter's glb (Blender)
-                key = (image_name or name, png)
-                if key not in s.pngidx:
-                    s.images.append({'bufferView': s._view(png), 'mimeType': 'image/png', 'name': image_name or name})
-                    s.textures.append({'sampler': 0, 'source': len(s.images) - 1})
-                    s.pngidx[key] = len(s.textures) - 1
-                m['pbrMetallicRoughness']['baseColorTexture'] = {'index': s.pngidx[key]}
-            s.matidx[name] = len(s.mats); s.mats.append(m)
-        return s.matidx[name]
-
-    def mesh_node(s, name, mat, pos, nrm, uv, idx):
-        p = s._acc(pos, 3, 'VEC3', bounds=True)
-        n = s._acc(nrm, 3, 'VEC3')
-        t = s._acc(uv, 2, 'VEC2')
-        i = s._acc(idx, 1, 'SCALAR', 'H' if len(pos) < 65536 else 'I', 34963)
-        s.meshes.append({'name': name, 'primitives': [{'attributes': {'POSITION': p, 'NORMAL': n, 'TEXCOORD_0': t},
-                                                       'indices': i, 'material': mat}]})
-        s.nodes.append({'name': name, 'mesh': len(s.meshes) - 1, 'rotation': NODE_ROTATION})
-
-    def write(s, path):
-        g = {'asset': {'version': '2.0', 'generator': 'nfsse-toolkit track_glb.py'},
-             'extensionsUsed': ['KHR_materials_specular'],
-             'scene': 0, 'scenes': [{'name': 'Scene', 'nodes': list(range(len(s.nodes)))}],
-             'nodes': s.nodes, 'meshes': s.meshes, 'materials': s.mats, 'accessors': s.acc, 'bufferViews': s.views,
-             'buffers': [{'byteLength': len(s.buf)}]}
-        if s.images:
-            g.update(images=s.images, textures=s.textures, samplers=[{'magFilter': 9729, 'minFilter': 9987}])
-        js = json.dumps(g, separators=(',', ':')).encode()
-        while len(js) % 4: js += b' '
-        while len(s.buf) % 4: s.buf.append(0)
-        out = struct.pack('<III', 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(s.buf))
-        out += struct.pack('<II', len(js), 0x4E4F534A) + js + struct.pack('<II', len(s.buf), 0x004E4942) + bytes(s.buf)
-        with open(path, 'wb') as f: f.write(out)
-
-
-# ---- painted shadows (docs/FORMATS.md "Painted shadows") ----
-# The game draws unlit, so the tracks paint a roof's shadow into the textures under it: the road (and walls) under a
-# bridge, an arch or in a tunnel use their own texture ids whose pictures are darker copies of the open road's. With
-# real sun shadow and light (NFSSE Reloaded) the painted copy shows as a second dark band beside the real shadow.
-# shadows() finds them per FAM; the reviewed list is fam.SHADOWS_PATH (painted_shadows.json), which export and the
-# variant texture export (fam.unpaint) follow. Rule, from the data of all 16 tracks x 001 / T01 / R01:
-#   - the dark texture lies mainly on covered nodes: at least SHADOW_COVERED of the nodes of the chunks using it have
-#     a tunnel mode (4, 7, 9, 12, 13; bridges, arches, galleries and tunnels all carry one), its twin at most
-#     SHADOW_OPEN (open road). Open-road textures are never replaced; darker copies on open road (shaded slopes of
-#     AL2, AL3, CL3, CY2, CY3) are left alone by this.
-#   - same size and opaque mask, RGB correlation r >= SHADOW_R, brightness k = least-squares factor dark ~ k x bright
-#     below SHADOW_K. Data (001): the clear copies r 0.93 ... 0.99 (CY1, CY2, TR1, TR5); strongly darkened long-tunnel
-#     copies lose correlation to the palette steps (AL1 0.904 / 0.941, AL3 0.928, CL2 0.879, k 0.27 ... 0.66); the
-#     best non-copies (other pictures: light shafts, repaints) reach 0.856 (CY2 3/A000), 0.830 (TR1 13A0, other size),
-#     0.825 (TR5 09C0), 0.80 (AL3 6/B000).
-#   - several twins: the highest r, then the most used.
-#   - long tunnels keep their painting ("keep" in the list, by hand, 2026-12-07): AL1, AL3 and CL2 paint walls and
-#     ceiling dark too, so the bright road under them looked wrong (AL3 seg 612); the rule cannot tell them from
-#     bridges (runs of 12 tunnel nodes on AL1 and on CY2), so it stays a reviewed list entry.
-SHADOW_R = 0.87
-SHADOW_K = 0.9
-SHADOW_COVERED = 0.4
-SHADOW_OPEN = 0.3
-SHADOW_MODES = (4, 7, 9, 12, 13)
-SHADOW_FAMS = (('ETRACKFM', '001'), ('NTRACKFM', 'T01'), ('NTRACKFM', 'R01'))
-SHADOW_TRACKS = ('AL1', 'AL2', 'AL3', 'CL1', 'CL2', 'CL3', 'CY1', 'CY2', 'CY3', 'TR1', 'TR2', 'TR3', 'TR4', 'TR5',
-                 'TR6', 'TR7')
-
-
-def texture_id(material, closed):
-    """terrain texture id of a material name (inverse of texture_name)"""
-    nm = material.split('/')[-1]
-    if closed: return int(nm[:2]) * 3 + 'ABC'.index(nm[2])
-    return int(material.split('/')[1]) * 3 + 'ABC'.index(nm[0])
-
-
-def shadow_fit(dark, bright):
-    """(k, r) of two RGBA arrays (numpy): dark ~ k x bright over the pixels opaque in both, r = correlation of the
-    RGB values; None if the sizes or the opaque masks differ (less than 90 % opaque in both)"""
-    import numpy as np
-    if dark.shape != bright.shape: return None
-    op = (dark[..., 3] > 0) & (bright[..., 3] > 0)
-    if op.mean() < 0.9: return None
-    y, x = dark[..., :3][op].astype(float).ravel(), bright[..., :3][op].astype(float).ravel()
-    if x.std() == 0 or y.std() == 0: return None
-    return float((x * y).sum() / (x * x).sum()), float(np.corrcoef(x, y)[0, 1])
-
-
-def shadows(tri_path, fam_path):
-    """painted shadow pairs of a FAM on its track (rule above) -> [{dark, bright, ids, k, r, covered, strips, chunks}]"""
-    import fam
-    d = open(tri_path, 'rb').read()
-    t = tri.parse(d)
-    modes = [n['mode'] for n in t['nodes']]
-    n = len(modes)
-    use = {}
-    for c, rec in enumerate(chunks(d)):
-        for tid in rec['textures']: use.setdefault(texture_name(tid, t['closed']), []).append(c)
-    cov = {m: sum(sum(modes[(4 * c + j) % n] in SHADOW_MODES for j in range(4)) / 4 for c in cs) / len(cs)
-           for m, cs in use.items()}
-    tx = {k: a for k, (a, _s) in fam.textures(open(fam_path, 'rb').read()).items() if k in use}
-    out = []
-    for dk in sorted(tx):
-        if cov[dk] < SHADOW_COVERED: continue
-        best = None
-        for bk in sorted(tx):
-            if bk == dk or cov[bk] > SHADOW_OPEN: continue
-            f = shadow_fit(tx[dk], tx[bk])
-            if f is None or f[0] >= SHADOW_K or f[1] < SHADOW_R: continue
-            key = (round(f[1], 4), len(use[bk]))
-            if best is None or key > best[0]: best = (key, bk, f)
-        if best:
-            _key, bk, (k, r) = best
-            out.append({'dark': dk, 'bright': bk, 'ids': [texture_id(dk, t['closed']), texture_id(bk, t['closed'])],
-                        'k': round(k, 3), 'r': round(r, 4), 'covered': round(cov[dk], 2), 'strips': len(use[dk]),
-                        'chunks': sorted(set(use[dk]))})
-    return out
-
-
-def _inherited(pairs, fam_path, have, std):
-    """the 001 pairs for a variant FAM whose own copies the rule misses: the variants repaint the open road (T: evening
-    colours, R: without lines) and the dark copy separately, so their dark one is often no longer a pixel copy of
-    their bright one (r 0.02 ... 0.84). Kept when both pictures exist and the dark one is darker (k < SHADOW_K):
-    under the roof the variant's own open road then shows, as in 001. Marked 'inherited'."""
-    import fam
-    tx = {k: a for k, (a, _s) in fam.textures(open(fam_path, 'rb').read()).items()}
-    out = []
-    for e in pairs:
-        if e['dark'] in have or e['dark'] not in tx or e['bright'] not in tx: continue
-        a, b = tx[e['dark']], tx[e['bright']]
-        k = float(a[..., :3][a[..., 3] > 0].mean() / max(b[..., :3][b[..., 3] > 0].mean(), 1))
-        if k >= SHADOW_K: continue
-        f = shadow_fit(a, b)
-        x = dict(e, k=round(f[0] if f else k, 3), r=round(f[1], 4) if f else None, inherited=std)
-        x.pop('manual', None)           # the reason stays with the 001 entry
-        out.append(x)
-    return out
-
-
-def shadows_list(simdata, out_path=None):
-    """shadows() of every track (SHADOW_TRACKS) and FAM (SHADOW_FAMS; 001 from ETRACKFM, else GTRACKFM) under
-    `simdata` -> the list (dict); written to out_path keeping its hand-made entries ('manual': reason)"""
-    js = {'about': 'painted shadows: per FAM file, terrain textures that are darker copies of an open-road texture, '
-                   'used under roofs (bridges, arches, tunnels); export and the variant textures give the dark one '
-                   'the bright twin\'s picture. Made by track_glb.py shadows (rule: SHADOW_* there, docs/FORMATS.md '
-                   '"Painted shadows"); reviewed by hand: entries with "keep" (reason) keep their painted copy (export '
-                   'ignores them), entries with "manual" were added by hand; both survive a rerun; "inherited" = a variant entry taken from the 001 pair '
-                   '(the variant repainted both pictures, its own copy is not detected). ids = TRI terrain texture ids [dark, bright], '
-                   'k = brightness factor dark ~ k x bright, r = RGB correlation, covered = share of tunnel-mode '
-                   'nodes in the chunks using the dark one, strips / chunks = its terrain strips.',
-          'thresholds': {'r_min': SHADOW_R, 'k_max': SHADOW_K, 'covered_min': SHADOW_COVERED,
-                         'twin_covered_max': SHADOW_OPEN, 'modes': list(SHADOW_MODES)},
-          'fams': {}}
-    old = json.load(open(out_path)) if out_path and os.path.exists(out_path) else {}
-    for tr in SHADOW_TRACKS:
-        tri_p = os.path.join(simdata, 'MISC', tr + '.TRI')
-        for folder, v in SHADOW_FAMS:
-            name = '%s_%s.FAM' % (tr, v)
-            fp = os.path.join(simdata, folder, name)
-            if v == '001' and not os.path.exists(fp): fp = os.path.join(simdata, 'GTRACKFM', name)
-            if not os.path.exists(fp): continue
-            es = shadows(tri_p, fp)
-            have = {e['dark'] for e in es}
-            if v != '001':
-                es += _inherited(js['fams'].get('%s_001.FAM' % tr, []), fp, have, '%s_001.FAM' % tr)
-                have = {e['dark'] for e in es}
-            es += [e for e in old.get('fams', {}).get(name, []) if e.get('manual') and e['dark'] not in have]
-            keep = {e['dark']: e['keep'] for e in old.get('fams', {}).get(name, []) if e.get('keep')}
-            es = [dict(e, keep=keep[e['dark']]) if e['dark'] in keep else e for e in es]
-            if es: js['fams'][name] = sorted(es, key=lambda e: e['dark'])
-    if out_path:
-        with open(out_path, 'w') as f: f.write(_shadows_json(js))
-    return js
-
-
-def _shadows_json(js):
-    """the list as JSON with one line per pair (reviewable diffs)"""
-    lines = ['{', ' "about": %s,' % json.dumps(js['about']), ' "thresholds": %s,' % json.dumps(js['thresholds']),
-             ' "fams": {']
-    fams = list(js['fams'].items())
-    for i, (name, es) in enumerate(fams):
-        lines.append('  %s: [' % json.dumps(name))
-        lines += ['   %s%s' % (json.dumps(e), ',' if j + 1 < len(es) else '') for j, e in enumerate(es)]
-        lines.append('  ]%s' % (',' if i + 1 < len(fams) else ''))
-    return '\n'.join(lines + [' }', '}', ''])
+def overlaps_export(tri_path, fam_path, out_path):
+    """the overlap entries as JSON for NFSSE Reloaded (tracks/<T>/<T>_overlaps.json, next to the glb)"""
+    return track_overlaps.export_json(os.path.basename(tri_path).split('.')[0].upper(),
+                                      track_meshes_split(tri_path, fam_path)[1], out_path)
 
 
 def track_name(path):
@@ -1006,7 +527,7 @@ def _pngs(fam_bytes, fam_name=''):
 
 
 def export(tri_path, fam_path, out_path, textures=True):
-    meshes = track_overlaps(tri_path, fam_path)[0]
+    meshes = track_meshes_split(tri_path, fam_path)[0]
     pngs = _pngs(open(fam_path, 'rb').read(), os.path.basename(fam_path)) if textures and fam_path else None
     g = Glb()
     for name, mat, pos, uvs, tris in sorted(meshes, key=lambda m: m[0]):
@@ -1015,162 +536,6 @@ def export(tri_path, fam_path, out_path, textures=True):
         g.mesh_node(name, mi, *flat_mesh(pos, uvs, tris))
     g.write(out_path)
     return len(meshes), len(g.mats), pngs is not None
-
-
-# ---- reading glb files (the reference) ----
-
-def read_glb(path):
-    """{node name: {mesh, material, rotation, translation, pos, nrm, uv, idx}} of a glb (one primitive per mesh)"""
-    d = open(path, 'rb').read()
-    jl = struct.unpack_from('<I', d, 12)[0]; g = json.loads(d[20:20 + jl]); b0 = 20 + jl + 8
-
-    def acc(i):
-        a = g['accessors'][i]; bv = g['bufferViews'][a['bufferView']]
-        o = b0 + bv.get('byteOffset', 0) + a.get('byteOffset', 0)
-        n = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3}[a['type']]
-        c = {5126: 'f', 5123: 'H', 5125: 'I', 5121: 'B'}[a['componentType']]
-        v = struct.unpack_from('<%d%s' % (a['count'] * n, c), d, o)
-        return [v[k:k + n] for k in range(0, len(v), n)] if n > 1 else list(v)
-
-    out = {}
-    for nd in g['nodes']:
-        if 'mesh' not in nd: continue
-        m = g['meshes'][nd['mesh']]; assert len(m['primitives']) == 1, nd['name']
-        p = m['primitives'][0]; at = p['attributes']
-        out[nd['name']] = {'mesh': m['name'], 'material': g['materials'][p['material']]['name'] if 'material' in p else None,
-                           'rotation': nd.get('rotation'), 'translation': nd.get('translation'),
-                           'pos': acc(at['POSITION']), 'nrm': acc(at['NORMAL']) if 'NORMAL' in at else None,
-                           'uv': acc(at['TEXCOORD_0']) if 'TEXCOORD_0' in at else None, 'idx': acc(p['indices'])}
-    return out
-
-
-def _tris(m):
-    i = m['idx']
-    return [tuple(i[k:k + 3]) for k in range(0, len(i), 3)]
-
-
-_glb_json = {}
-
-
-def _textured(path, material):
-    """does the glb's material have a base colour texture?"""
-    if path not in _glb_json:
-        d = open(path, 'rb').read()
-        _glb_json[path] = json.loads(d[20:20 + struct.unpack_from('<I', d, 12)[0]])
-    g = _glb_json[path]
-    for m in g.get('materials', []):
-        if m.get('name') == material: return 'baseColorTexture' in m.get('pbrMetallicRoughness', {})
-    return False
-
-
-def compare(tri_path, fam_path, ref_path, textures=False):
-    """our model (terrain, fences, props) against the reference glb, node by node; textures=True also compares
-    the embedded textures pixel by pixel (needs numpy and Pillow). Returns the result dict.
-    The fences are compared in the converter's rule (converter_fence) so that every other difference still shows;
-    r['fences'] counts the intended differences of the EXE rule that export uses (moved, height, material, not drawn)."""
-    ours, omitted = {}, []
-    for name, mat, pos, uvs, tris in track_meshes(tri_path, fam_path, omitted, fence_rule='converter'):
-        p, n, u, i = flat_mesh(pos, uvs, tris)
-        ours[name] = {'material': mat, 'pos': p, 'nrm': n, 'uv': u, 'idx': i}
-    ref = read_glb(ref_path)
-    # intended: the strips the game does not draw (drawn_by_game) are in the reference, untextured, and not in ours
-    r = {'ours': len(ours), 'ref': len(ref), 'only_ours': sorted(set(ours) - set(ref)),
-         'omitted': sorted(k for k in omitted if k in ref and not _textured(ref_path, ref[k]['material'])),
-         'only_ref': sorted(set(ref) - set(ours) - set(omitted)) + sorted(
-             k for k in omitted if k not in ref or _textured(ref_path, ref[k]['material'])), 'mesh_name': [], 'material': [], 'rotation': [], 'tri_count': [],
-         'winding': [], 'rotated_corners': 0, 'pos_max': 0.0, 'pos_where': None, 'uv_max': 0.0, 'uv_where': None,
-         'nrm_max': 0.0, 'triangles': 0, 'vertex_count_differs': 0}
-    for k in sorted(set(ours) & set(ref)):
-        a, b = ours[k], ref[k]
-        if b['mesh'] != k: r['mesh_name'].append((k, b['mesh']))
-        if a['material'] != b['material']: r['material'].append((k, a['material'], b['material']))
-        if b['rotation'] != NODE_ROTATION or b['translation']: r['rotation'].append(k)
-        ta, tb = _tris(a), _tris(b)
-        if len(ta) != len(tb): r['tri_count'].append((k, len(ta), len(tb))); continue
-        if len(a['pos']) != len(b['pos']): r['vertex_count_differs'] += 1
-        r['triangles'] += len(ta)
-        for x, y in zip(ta, tb):
-            best = None
-            for rot in range(3):        # same winding = same corners up to a cyclic rotation
-                yy = y[rot:] + y[:rot]
-                dp = max(abs(a['pos'][x[c]][q] - b['pos'][yy[c]][q]) for c in range(3) for q in range(3))
-                if best is None or dp < best[0]: best = (dp, rot, yy)
-            rev = (y[0], y[2], y[1])
-            dr = min(max(abs(a['pos'][x[c]][q] - b['pos'][(rev[o:] + rev[:o])[c]][q]) for c in range(3) for q in range(3))
-                     for o in range(3))
-            if dr < best[0] and best[0] > 1e-4: r['winding'].append((k, x, y))
-            dp, rot, yy = best
-            if rot: r['rotated_corners'] += 1
-            if dp > r['pos_max']: r['pos_max'], r['pos_where'] = dp, k
-            du = max(abs(a['uv'][x[c]][q] - b['uv'][yy[c]][q]) for c in range(3) for q in range(2))
-            if du > r['uv_max']: r['uv_max'], r['uv_where'] = du, k
-            if b['nrm']:
-                dn = max(abs(a['nrm'][x[c]][q] - b['nrm'][yy[c]][q]) for c in range(3) for q in range(3))
-                r['nrm_max'] = max(r['nrm_max'], dn)
-    r['props'] = sum(1 for k in ours if k.startswith('prop_'))
-    r['fences'] = fence_changes(tri_path, fam_path)
-    r['split'] = overlap_changes(tri_path, fam_path)
-    r['tex'] = None
-    import fam
-    r['unpaint'] = fam.shadow_pairs(os.path.basename(fam_path)) if fam_path else {}
-    if textures:
-        tx = {k: a for k, (a, _src) in fam.textures(open(fam_path, 'rb').read(),
-                                                    listed=fam.LISTED_PAL.get(os.path.basename(fam_path).upper(), ())).items()}
-        g = fam.glb_textures(ref_path)
-        used = {v['material'] for v in ours.values()}
-        t = r['tex'] = {'same': 0, 'differ': [], 'only_ref': [], 'only_ours': []}
-        for k in sorted(used | set(g)):
-            if k not in g:
-                if k in tx: t['only_ours'].append(k)
-                continue
-            if k not in tx: t['only_ref'].append(k); continue
-            if tx[k].shape == g[k].shape and (tx[k] == g[k]).all(): t['same'] += 1
-            else: t['differ'].append(k)
-    r['ok'] = not (r['only_ours'] or r['only_ref'] or r['mesh_name'] or r['material'] or r['rotation'] or
-                   r['tri_count'] or r['winding'] or r['pos_max'] > 0 or r['uv_max'] > 0 or
-                   r['split']['area_max'] > 1e-3 or
-                   (r['tex'] and (r['tex']['differ'] or r['tex']['only_ref'] or r['tex']['only_ours'])))
-    return r
-
-
-def overlap_changes(tri_path, fam_path):
-    """the intended split of export (overlaps()): {'strips': split strips, 'pieces': '_over<k>' meshes, 'fences',
-    'props': listed as a whole, 'area_max': largest plan area difference (m2) of a split strip against the unsplit
-    one}"""
-    plan = lambda pos, tris: sum(abs(_area2([(pos[i][0], pos[i][2]) for i in t])) for t in tris)
-    a = {m[0]: plan(m[2], m[4]) for m in track_meshes(tri_path, fam_path) if m[0].startswith('terrain_chunk_')}
-    meshes, entries = track_overlaps(tri_path, fam_path)
-    b = {}
-    for m in meshes:
-        if m[0].startswith('terrain_chunk_'): b[m[0].split('_over')[0]] = b.get(m[0].split('_over')[0], 0) + plan(m[2], m[4])
-    pieces = [e['name'] for e in entries if '_over' in e['name']]
-    split = {p.split('_over')[0] for p in pieces}
-    return {'strips': len(split), 'pieces': len(pieces), 'fences': sum('fence_' in e['name'] for e in entries),
-            'props': sum(e['name'].startswith('prop_') for e in entries),
-            'area_max': max([abs(a[k] - b.get(k, 0)) for k in a] + [0])}
-
-
-def fence_changes(tri_path, fam_path):
-    """the intended fence differences of the EXE rule against the converter's: {'converter': n, 'exe': n,
-    'moved': n (bottom line elsewhere, > 1 mm), 'move_max': m, 'height': n, 'material': n, 'not_drawn': n,
-    'only_exe': n (a fence the converter lacks)}"""
-    def fences(rule):
-        out = {}
-        for name, mat, pos, _u, _t in track_meshes(tri_path, fam_path, fence_rule=rule):
-            if 'fence_' in name and name.startswith('terrain_chunk_'): out[name.split('fence_')[0]] = (mat, pos)
-        return out
-    conv, exe = fences('converter'), fences('exe')
-    r = {'converter': len(conv), 'exe': len(exe), 'moved': 0, 'move_max': 0.0, 'height': 0, 'material': 0,
-         'not_drawn': len(set(conv) - set(exe)), 'only_exe': len(set(exe) - set(conv))}
-    for k in set(conv) & set(exe):
-        (ma, pa), (mb, pb) = conv[k], exe[k]
-        if ma != mb: r['material'] += 1
-        mv = max(math.sqrt(sum((pa[i][q] - pb[i][q]) ** 2 for q in (0, 2))) + abs(pa[i][1] - pb[i][1])
-                 for i in range(0, len(pa), 2))
-        if mv > 1e-3: r['moved'] += 1; r['move_max'] = max(r['move_max'], mv)
-        ha, hb = pa[1][1] - pa[0][1], pb[1][1] - pb[0][1]
-        if abs(ha - hb) > 1e-6: r['height'] += 1
-    return r
 
 
 # ---- FAM part 0 shapes (standard library only) ----
@@ -1199,45 +564,12 @@ def fam_shapes(d):
     return out
 
 
-def shapes_report(tri_path, fam_path):
-    d = open(tri_path, 'rb').read()
-    sh = fam_shapes(open(fam_path, 'rb').read())
-    t = tri.parse(d)
-    use = {}
-    for c, rec in enumerate(chunks(d)):
-        for s, tid in enumerate(rec['textures']):
-            use.setdefault(tid, []).append(c)
-    groups = {}
-    for (g, nm), (typ, w, h, _px) in sh.items():
-        if typ == 0x7b: groups.setdefault(g, []).append('%s %dx%d' % (nm, w, h))
-    print('%s: %d terrain texture ids in use' % (os.path.basename(tri_path), len(use)))
-    for tid in sorted(use):
-        mat = texture_name(tid, t['closed'])
-        g, nm = mat.split('/')[1:] if not t['closed'] else (0, mat.split('/')[-1])
-        have = (int(g), nm) in sh
-        print('  id %3d -> %-20s %-8s %5d strips, chunks %d..%d   group: %s' % (
-            tid, mat, 'ok' if have else 'MISSING', len(use[tid]), min(use[tid]), max(use[tid]),
-            ', '.join(sorted(groups.get(int(g), []))[:8])))
-
-
-def famdiff(a_path, b_path):
-    a, b = fam_shapes(open(a_path, 'rb').read()), fam_shapes(open(b_path, 'rb').read())
-    only_a, only_b = sorted(set(a) - set(b)), sorted(set(b) - set(a))
-    size, pixels = [], []
-    for k in sorted(set(a) & set(b)):
-        if a[k][:3] != b[k][:3]: size.append((k, a[k][:3], b[k][:3]))
-        elif a[k][3] != b[k][3]: pixels.append(k)
-    print('part 0: %d / %d shapes; only in a: %s; only in b: %s; other type or size: %s; other pixels: %d %s' % (
-        len(a), len(b), only_a or '-', only_b or '-', size or '-', len(pixels),
-        ' '.join('%d/%s' % k for k in pixels)))
-    return not (only_a or only_b or size)
-
-
 def main(a):
     if len(a) >= 4 and a[0] == 'export':
         n, nm, tex = export(a[1], a[2], a[3], '--no-textures' not in a)
         print('%s: %d meshes, %d materials, textures %s' % (a[3], n, nm, 'embedded' if tex else 'not embedded'))
     elif len(a) >= 4 and a[0] == 'compare':
+        from track_compare import compare
         r = compare(a[1], a[2], a[3], '--textures' in a)
         print('%s vs %s: %d / %d meshes (%d props), %d triangles compared' % (
             os.path.basename(a[1]), os.path.basename(a[3]), r['ours'], r['ref'], r['props'], r['triangles']))
@@ -1246,10 +578,10 @@ def main(a):
         print('  %-14s %d (intended: strips the game does not draw, untextured in the reference) %s' % (
             'omitted', len(r['omitted']), ' '.join('%s %d' % kv for kv in sorted(om.items()))))
         fc = r['fences']
-        print('  %-14s %d converter / %d EXE (intended, EXE rules; compared above in the converter rule): moved %d '
-              '(max %.2f m), other height %d, other material %d, not drawn %d, only EXE %d' % (
-                  'fences', fc['converter'], fc['exe'], fc['moved'], fc['move_max'], fc['height'], fc['material'],
-                  fc['not_drawn'], fc['only_exe']))
+        print('  %-14s %d ours (EXE rules) / %d reference (converter rule), not compared node by node (intended): '
+              'same chunk and side %d (other material %d), only ours %d, only reference %d, not drawn %d' % (
+                  'fences', fc['ours'], fc['ref'], fc['both'], fc['material'], fc['only_ours'], fc['only_ref'],
+                  fc['not_drawn']))
         sp = r['split']
         print('  %-14s %d strips cut into %d far-overlap pieces, %d fences and %d props listed (intended, export '
               'only; compared above unsplit), plan area max difference %.2g m2' % (
@@ -1272,9 +604,9 @@ def main(a):
         print('  ->', ('IDENTICAL' if not r['omitted'] else 'IDENTICAL apart from %d left-out strips' % len(r['omitted']))
               if r['ok'] else 'DIFFERENT')
         sys.exit(0 if r['ok'] else 1)
-    elif len(a) >= 3 and a[0] == 'intrusions':
-        if len(a) >= 4: es = intrusions_export(a[1], a[2], a[3])['meshes']
-        else: es = track_overlaps(a[1], a[2])[1]
+    elif len(a) >= 3 and a[0] == 'overlaps':
+        if len(a) >= 4: es = overlaps_export(a[1], a[2], a[3])['meshes']
+        else: es = track_meshes_split(a[1], a[2])[1]
         kinds = {}
         for e in es:
             k = 'fence' if 'fence_' in e['name'] else 'prop' if e['name'].startswith('prop_') else 'terrain piece'
@@ -1285,6 +617,7 @@ def main(a):
                                                            ' '.join('%d..%d' % tuple(p) for p in e['partners'])))
     elif len(a) >= 2 and a[0] == 'shadows':
         import fam
+        from painted_shadows import shadows_list
         out = a[2] if len(a) >= 3 else None
         js = shadows_list(a[1], fam.SHADOWS_PATH if out == '--write' else out)
         for name, es in js['fams'].items():
@@ -1296,8 +629,10 @@ def main(a):
                     ('  MANUAL: ' + e['manual'] if e.get('manual') else '') +
                     ('  inherited from ' + e['inherited'] if e.get('inherited') else '')))
     elif len(a) >= 3 and a[0] == 'shapes':
+        from track_compare import shapes_report
         shapes_report(a[1], a[2])
     elif len(a) >= 3 and a[0] == 'famdiff':
+        from track_compare import famdiff
         sys.exit(0 if famdiff(a[1], a[2]) else 1)
     else:
         print(__doc__)
