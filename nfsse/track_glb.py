@@ -539,7 +539,7 @@ def flat_mesh(pos, uvs, tris):
 class Glb:
     def __init__(s):
         s.buf = bytearray(); s.views = []; s.acc = []; s.meshes = []; s.nodes = []
-        s.mats = []; s.matidx = {}; s.images = []; s.textures = []
+        s.mats = []; s.matidx = {}; s.images = []; s.textures = []; s.pngidx = {}
 
     def _view(s, data, target=None):
         while len(s.buf) % 4: s.buf.append(0)
@@ -563,9 +563,13 @@ class Glb:
             m = {'name': name, 'doubleSided': True, 'extensions': {'KHR_materials_specular': {'specularFactor': 0}},
                  'pbrMetallicRoughness': {'metallicFactor': 0}}
             if png is not None:
-                s.images.append({'bufferView': s._view(png), 'mimeType': 'image/png', 'name': image_name or name})
-                s.textures.append({'sampler': 0, 'source': len(s.images) - 1})
-                m['pbrMetallicRoughness']['baseColorTexture'] = {'index': len(s.textures) - 1}
+                # one image for identical pictures of the same shape name, as the converter's glb (Blender)
+                key = (image_name or name, png)
+                if key not in s.pngidx:
+                    s.images.append({'bufferView': s._view(png), 'mimeType': 'image/png', 'name': image_name or name})
+                    s.textures.append({'sampler': 0, 'source': len(s.images) - 1})
+                    s.pngidx[key] = len(s.textures) - 1
+                m['pbrMetallicRoughness']['baseColorTexture'] = {'index': s.pngidx[key]}
             s.matidx[name] = len(s.mats); s.mats.append(m)
         return s.matidx[name]
 
