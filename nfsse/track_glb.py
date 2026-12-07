@@ -1,19 +1,25 @@
-"""Track model exporter (terrain): TRI terrain chunks + FAM -> glb, laid out like the track glb made with AndyGura's
-converter (nfs-resources-converter / tailslab, OBJ) and Blender (glTF export), so that NFSSE Reloaded can load
-either. Own implementation from the format (docs/FORMATS.md "TRI track files", "Terrain chunks"); the converter
-(Apache-2.0) was read to learn its naming and geometry rules, which are reproduced here, quirks included.
+"""Track model exporter: TRI terrain chunks, fences and props + FAM textures -> glb, laid out like the track glb made
+with AndyGura's converter (nfs-resources-converter / tailslab, OBJ) and Blender (glTF export), which NFSSE Reloaded
+used before. Own implementation from the format (docs/FORMATS.md "TRI track files", "Terrain chunks"); the converter
+(Apache-2.0) was read to learn its naming and geometry rules, which are reproduced here, quirks included. One
+deliberate difference: terrain strips the game does not draw (their texture id names a shape the FAM lacks, EXE
+rule in drawn_by_game) are left out; the converter's glb has them as untextured (white) surfaces.
 
   python3 track_glb.py export  <track.TRI> <track.FAM> <out.glb> [--no-textures]
-                                   terrain strips (and fences) as glb; textures embedded when numpy and Pillow are
-                                   available (fam.textures), else materials without a texture
+                                   terrain strips, fences and props as glb; textures embedded when numpy and Pillow
+                                   are available (fam.textures), else materials without a texture
   python3 track_glb.py compare <track.TRI> <track.FAM> <reference.glb> [--textures]
                                    our model against the converter's glb, node by node: names, material, triangle
                                    count, corner positions, UVs, winding, normals; --textures: embedded textures
-                                   pixel by pixel (numpy, Pillow); exit 1 on a difference
+                                   pixel by pixel (numpy, Pillow); the left-out strips are listed as intended;
+                                   exit 1 on any other difference
+  python3 track_glb.py intrusions <track.TRI> <track.FAM> [<out.json>]
+                                   terrain strips over the road of far-away nodes (CL3), see intrusions(); as JSON
+                                   for NFSSE Reloaded (tracks/<T>/<T>_intrusions.json)
   python3 track_glb.py shapes  <track.TRI> <track.FAM>
                                    the terrain materials against the FAM's part 0 shapes (which ones do not exist)
   python3 track_glb.py famdiff <a.FAM> <b.FAM>
-                                   part 0 shape names, sizes and pixels of two families (e.g. ETRACKFM vs GTRACKFM)
+                                   part 0 shape names, sizes and pixels of two families
 
 Geometry only needs the standard library. Output holds EA-derived data: keep it out of any repository.
 
@@ -184,8 +190,10 @@ def _strip_meshes(c, chunk, nxt, closed, track):
     return out
 
 
-def terrain(d, track):
-    """all terrain meshes of a TRI: [(name, material, positions (TRI x, y, z), uvs, triangles)]"""
+def terrain(d, track, shapes=None, omitted=None):
+    """all terrain meshes of a TRI: [(name, material, positions (TRI x, y, z), uvs, triangles)]. With shapes
+    (fam_shapes of the FAM): strips the game does not draw (drawn_by_game) are left out and their names appended to
+    omitted (a list), as the converter's model has them (untextured) and ours does not."""
     t = tri.parse(d)
     recs = chunks(d)
     nodes = t['nodes']
@@ -193,8 +201,27 @@ def terrain(d, track):
     out = []
     for i, ch in enumerate(cs):
         nxt = cs[i + 1] if i + 1 < len(cs) else (cs[0] if t['closed'] else None)
-        out += _strip_meshes(i, ch, nxt, t['closed'], track)
+        for m in _strip_meshes(i, ch, nxt, t['closed'], track):
+            if shapes is not None and 'fence_' not in m[0] and not drawn_by_game(shapes, m[1]):
+                if omitted is not None: omitted.append(m[0])
+                continue
+            out.append(m)
     return out
+
+
+def drawn_by_game(shapes, material):
+    """does the game draw a terrain strip of this material (background/<group>/<shape>)? EXE (static reading,
+    docs/EXE.md "Terrain textures"): the loader 0x5b34c fills the texture table [0x60cd8] (8 pointers per terrain
+    texture id: the mip levels) by looking up '<letter>000' (circuits '<nn><letter>0') and the 7 names with the last
+    character counted up in part 0 entry <group>, upper case first, then lower case (0x5b1dc); a name it does not
+    find leaves level 0 NULL (later levels copy the one before). Every terrain draw site (0x593df, 0x59f27, 0x5a404,
+    0x5a738, 0x5ac47) skips a polygon whose pointer is NULL. So: drawn if any of the 8 levels exists."""
+    _bg, g, nm = material.split('/')
+    names = {k[1] for k in shapes if k[0] == int(g)}
+    for lv in range(8):
+        n = nm[:-1] + chr(ord(nm[-1]) + lv)
+        if n.upper() in names or n.lower() in names: return True
+    return False
 
 
 # ---- props ----
@@ -391,11 +418,92 @@ def props(d, fam_bytes, closed):
     return out
 
 
-def track_meshes(tri_path, fam_path):
+def track_meshes(tri_path, fam_path, omitted=None):
+    """terrain (without the strips the game does not draw, see drawn_by_game; their names go to omitted), fences
+    and props of a track"""
     d = open(tri_path, 'rb').read()
     closed = struct.unpack_from('<H', d, 4)[0] != 0
     fam_bytes = open(fam_path, 'rb').read() if fam_path else None
-    return terrain(d, track_name(tri_path)) + props(d, fam_bytes, closed)
+    shapes = fam_shapes(fam_bytes) if fam_bytes is not None else None
+    return terrain(d, track_name(tri_path), shapes, omitted) + props(d, fam_bytes, closed)
+
+
+# ---- terrain over the road of far-away nodes ----
+
+INTRUDE_FAR = 24        # nodes: a strip's own neighbourhood (its chunk's 5 rows +- this) is not checked
+INTRUDE_HMAX = 10.0     # metres above the road surface; no strip of any track is between 10 and 60 m over a far road
+INTRUDE_CELL = 8.0      # grid cell (m) of the triangle search
+
+
+def _node_dist(n, c, count, closed):
+    """node distance of node n to chunk c's rows 4c ... 4c + 4 (circuits wrap)"""
+    lo, hi = 4 * c, 4 * c + 4
+    if lo <= n <= hi: return 0
+    d = min(abs(n - lo), abs(n - hi))
+    return min(d, count - d) if closed else d
+
+
+def intrusions(tri_path, fam_path):
+    """terrain strips that lie over the road (between the barriers, 0 to INTRUDE_HMAX m above it) of nodes more than
+    INTRUDE_FAR nodes away from their own chunk. The game never draws such a pair at once (it draws the blocks from the
+    viewer's block forward, draw = 28 blocks; docs/EXE.md "Track rendering internals"), Reloaded sees farther and
+    shows a strip only while the camera is within `window` nodes of its chunk (half the node distance to the nearest
+    road it covers). The road is sampled at every node and half node, 9 points from the left to the right barrier.
+    -> [{chunk, strip, name, material, nodes [first, last], hits, height [min, max], distance, window}]"""
+    d = open(tri_path, 'rb').read()
+    t = tri.parse(d)
+    nodes, closed = t['nodes'], t['closed']
+    count = len(nodes)
+    grid, tris = {}, []
+    for name, mat, pos, _uvs, tr in track_meshes(tri_path, fam_path):
+        if not name.startswith('terrain_chunk_') or 'fence_' in name: continue
+        c, s = (int(x) for x in name.split('_')[2:4])
+        for a, b, e in tr:
+            pts = (pos[a], pos[b], pos[e])
+            tris.append((c, s, name, mat, pts))
+            xs = [p[0] for p in pts]; zs = [p[2] for p in pts]
+            for gx in range(math.floor(min(xs) / INTRUDE_CELL), math.floor(max(xs) / INTRUDE_CELL) + 1):
+                for gz in range(math.floor(min(zs) / INTRUDE_CELL), math.floor(max(zs) / INTRUDE_CELL) + 1):
+                    grid.setdefault((gx, gz), []).append(len(tris) - 1)
+    hits = {}
+    for n in range(count if closed else count - 1):
+        a, b = nodes[n], nodes[(n + 1) % count]
+        r, (bl, br) = a['right'], a['barrier']
+        for f in (0.0, 0.5):
+            p = [a['pos'][k] * (1 - f) + b['pos'][k] * f for k in range(3)]
+            for i in range(9):
+                u = -bl + (bl + br) * i / 8
+                x, y, z = (p[k] + r[k] * u for k in range(3))
+                for ti in grid.get((math.floor(x / INTRUDE_CELL), math.floor(z / INTRUDE_CELL)), ()):
+                    c, s, name, mat, ((x1, y1, z1), (x2, y2, z2), (x3, y3, z3)) = tris[ti]
+                    if _node_dist(n, c, count, closed) <= INTRUDE_FAR: continue
+                    den = (z2 - z3) * (x1 - x3) + (x3 - x2) * (z1 - z3)
+                    if abs(den) < 1e-9: continue
+                    l1 = ((z2 - z3) * (x - x3) + (x3 - x2) * (z - z3)) / den
+                    l2 = ((z3 - z1) * (x - x3) + (x1 - x3) * (z - z3)) / den
+                    if min(l1, l2, 1 - l1 - l2) < -1e-6: continue
+                    h = l1 * y1 + l2 * y2 + (1 - l1 - l2) * y3 - y
+                    if 0 < h < INTRUDE_HMAX:
+                        e = hits.setdefault((c, s), {'name': name, 'material': mat, 'nodes': set(), 'h': []})
+                        e['nodes'].add(n); e['h'].append(h)
+    out = []
+    for (c, s), e in sorted(hits.items()):
+        dist = min(_node_dist(n, c, count, closed) for n in e['nodes'])
+        out.append({'chunk': c, 'strip': s, 'name': e['name'], 'material': e['material'],
+                    'nodes': [min(e['nodes']), max(e['nodes'])], 'hits': len(e['nodes']),
+                    'height': [round(min(e['h']), 2), round(max(e['h']), 2)], 'distance': dist, 'window': dist // 2})
+    return out
+
+
+def intrusions_export(tri_path, fam_path, out_path):
+    """intrusions() as JSON for NFSSE Reloaded (tracks/<T>/<T>_intrusions.json, next to the glb)"""
+    js = {'track': os.path.basename(tri_path).split('.')[0].upper(),
+          'rule': 'terrain strips over the road of nodes more than %d nodes away, 0..%g m above it; show a strip only '
+                  'while the camera node is within `window` nodes of its chunk (rows 4 chunk ... 4 chunk + 4)'
+                  % (INTRUDE_FAR, INTRUDE_HMAX),
+          'strips': intrusions(tri_path, fam_path)}
+    with open(out_path, 'w') as f: json.dump(js, f, indent=1)
+    return js
 
 
 def glb_local(p):
@@ -548,16 +656,33 @@ def _tris(m):
     return [tuple(i[k:k + 3]) for k in range(0, len(i), 3)]
 
 
+_glb_json = {}
+
+
+def _textured(path, material):
+    """does the glb's material have a base colour texture?"""
+    if path not in _glb_json:
+        d = open(path, 'rb').read()
+        _glb_json[path] = json.loads(d[20:20 + struct.unpack_from('<I', d, 12)[0]])
+    g = _glb_json[path]
+    for m in g.get('materials', []):
+        if m.get('name') == material: return 'baseColorTexture' in m.get('pbrMetallicRoughness', {})
+    return False
+
+
 def compare(tri_path, fam_path, ref_path, textures=False):
     """our model (terrain, fences, props) against the reference glb, node by node; textures=True also compares
     the embedded textures pixel by pixel (needs numpy and Pillow). Returns the result dict."""
-    ours = {}
-    for name, mat, pos, uvs, tris in track_meshes(tri_path, fam_path):
+    ours, omitted = {}, []
+    for name, mat, pos, uvs, tris in track_meshes(tri_path, fam_path, omitted):
         p, n, u, i = flat_mesh(pos, uvs, tris)
         ours[name] = {'material': mat, 'pos': p, 'nrm': n, 'uv': u, 'idx': i}
     ref = read_glb(ref_path)
+    # intended: the strips the game does not draw (drawn_by_game) are in the reference, untextured, and not in ours
     r = {'ours': len(ours), 'ref': len(ref), 'only_ours': sorted(set(ours) - set(ref)),
-         'only_ref': sorted(set(ref) - set(ours)), 'mesh_name': [], 'material': [], 'rotation': [], 'tri_count': [],
+         'omitted': sorted(k for k in omitted if k in ref and not _textured(ref_path, ref[k]['material'])),
+         'only_ref': sorted(set(ref) - set(ours) - set(omitted)) + sorted(
+             k for k in omitted if k not in ref or _textured(ref_path, ref[k]['material'])), 'mesh_name': [], 'material': [], 'rotation': [], 'tri_count': [],
          'winding': [], 'rotated_corners': 0, 'pos_max': 0.0, 'pos_where': None, 'uv_max': 0.0, 'uv_where': None,
          'nrm_max': 0.0, 'triangles': 0, 'vertex_count_differs': 0}
     for k in sorted(set(ours) & set(ref)):
@@ -676,6 +801,10 @@ def main(a):
         r = compare(a[1], a[2], a[3], '--textures' in a)
         print('%s vs %s: %d / %d meshes (%d props), %d triangles compared' % (
             os.path.basename(a[1]), os.path.basename(a[3]), r['ours'], r['ref'], r['props'], r['triangles']))
+        om = {}
+        for k in r['omitted']: om[k.split('_', 4)[4]] = om.get(k.split('_', 4)[4], 0) + 1
+        print('  %-14s %d (intended: strips the game does not draw, untextured in the reference) %s' % (
+            'omitted', len(r['omitted']), ' '.join('%s %d' % kv for kv in sorted(om.items()))))
         for k in ('only_ours', 'only_ref', 'mesh_name', 'material', 'rotation', 'tri_count', 'winding'):
             print('  %-14s %d %s' % (k, len(r[k]), r[k][:5] if r[k] else ''))
         print('  position max deviation %.3g m (%s)' % (r['pos_max'], r['pos_where']))
@@ -687,8 +816,17 @@ def main(a):
             t = r['tex']
             print('  textures: %d pixel-identical, differ %s, only in ref %s, only ours %s' % (
                 t['same'], t['differ'] or '-', t['only_ref'] or '-', t['only_ours'] or '-'))
-        print('  ->', 'IDENTICAL' if r['ok'] else 'DIFFERENT')
+        print('  ->', ('IDENTICAL' if not r['omitted'] else 'IDENTICAL apart from %d left-out strips' % len(r['omitted']))
+              if r['ok'] else 'DIFFERENT')
         sys.exit(0 if r['ok'] else 1)
+    elif len(a) >= 3 and a[0] == 'intrusions':
+        if len(a) >= 4: js = intrusions_export(a[1], a[2], a[3]); st = js['strips']
+        else: st = intrusions(a[1], a[2])
+        print('%s: %d strips over the road of far nodes' % (os.path.basename(a[1]), len(st)))
+        for e in st:
+            print('  %-44s over nodes %4d..%-4d (%2d) %5.2f..%5.2f m, %3d nodes from its chunk, window %d' % (
+                e['name'], e['nodes'][0], e['nodes'][1], e['hits'], e['height'][0], e['height'][1], e['distance'],
+                e['window']))
     elif len(a) >= 3 and a[0] == 'shapes':
         shapes_report(a[1], a[2])
     elif len(a) >= 3 and a[0] == 'famdiff':
