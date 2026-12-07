@@ -1,8 +1,12 @@
 """Track model exporter: TRI terrain chunks, fences and props + FAM textures -> glb, laid out like the track glb made
 with AndyGura's converter (nfs-resources-converter / tailslab, OBJ) and Blender (glTF export), which NFSSE Reloaded
-used before. Own implementation from the format (docs/FORMATS.md "TRI track files", "Terrain chunks"); the converter
-(Apache-2.0) was read to learn its naming and geometry rules, which are reproduced here, quirks included. One
-deliberate difference: terrain strips the game does not draw (their texture id names a shape the FAM lacks, EXE
+used before.
+
+Parts of this file are derived from that converter, https://github.com/AndyGura/nfs-resources-converter (by AndyGura,
+Apache License 2.0, LICENSES/Apache-2.0.txt; read at commit 28381ed): the terrain, lane split / merge, tunnel strip,
+fence, prop placement, naming and texture coordinate rules follow it closely, quirks included. Changed: rewritten
+for the standard library, glb written directly (no OBJ / Blender), and the differences below. The rest of the toolkit's
+MIT licence applies to our own parts. One deliberate difference: terrain strips the game does not draw (their texture id names a shape the FAM lacks, EXE
 rule in drawn_by_game) are left out; the converter's glb has them as untextured (white) surfaces.
 
   python3 track_glb.py export  <track.TRI> <track.FAM> <out.glb> [--no-textures]

@@ -85,6 +85,10 @@ standard library.
 ## Licence
 
 - Code: MIT, see [LICENSE](LICENSE).
+- Exception: parts of `nfsse/track_glb.py` (track geometry and naming rules) and the `LISTED_PAL` entry in
+  `nfsse/fam.py` are derived from [nfs-resources-converter](https://github.com/AndyGura/nfs-resources-converter) by
+  AndyGura and stay under the Apache License 2.0, see [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt). They were
+  rewritten and changed for this toolkit (details in the head of `track_glb.py`).
 - Documentation (`docs/`): Creative Commons Attribution 4.0 International (CC BY 4.0), see
   [LICENSE-docs](LICENSE-docs).
 

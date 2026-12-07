@@ -104,6 +104,7 @@ def object_image(d,o,base):
 
 # glb material name prefix per FAM part, as AndyGura's converter names them (tailslab -> OBJ -> Blender -> glb)
 TEXTURE_PARTS={0:'background',1:'foreground',3:'props'}
+# From AndyGura's nfs-resources-converter (Apache-2.0, LICENSES/Apache-2.0.txt):
 # textures the converter decodes with the listed !pal instead of the attached palette (hard-coded there: the attached
 # one "totally breaks" the Autumn Valley fence); the track glb (track_glb.py) follows it. Key: FAM file name.
 LISTED_PAL={'TR2_001.FAM':('background/0/ga00',)}
