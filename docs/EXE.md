@@ -1601,7 +1601,7 @@ letter A..I at `+0`, picked per opponent through the 8×7 letter table `0x14038`
 `0x44c72`); 2 → row 3 or 4 (car 2 and car 3 same model or not); 3 → rows 0–2 by the player's car; 0 → row 7 (no
 opponents). The strings after the table (`0x17514`) name the rows: Tournament Fast/Med/Slow Class, Pack Mode, All
 Cars, Head To Head, TESTOSTERONE, NO PERSONALITIES (mapping assumed from the order). Rows 0–4 are all "ABCDEFGH",
-i.e. by opponent car model. Fields: `+0x01` 21 rubber band factors (A 1.5 far behind … 1.0; G 0.7 behind, 0.9
+i.e. by the opponent's grid slot (see "Start grid"). Fields: `+0x01` 21 rubber band factors (A 1.5 far behind … 1.0; G 0.7 behind, 0.9
 ahead), `+0x55` top speed factor, `+0x59` curve factor, `+0x5d` block range (segments), `+0x61` block distance
 (m), `+0x65`/`+0x69` lateral max/gain, `+0x6d` oncoming lookahead, `+0x79..+0x85` lane offsets, `+0x89` chance to
 re-pick the offset at a segment change (`0x7dd63`: random(0..255) × value >> 16 = 1 never happens with values
@@ -1618,7 +1618,7 @@ re-pick the offset at a segment change (`0x7dd63`: random(0..255) × value >> 16
   again with full acceleration. `0x7c030` (player reset after a crash, `0x1d8b3`; police stop) also releases
   crashed racers that lie within the barriers.
 - The planner never targets beyond the barriers; outside them speed is zeroed or the car bounces back (`0x7bd67`).
-- Start: placed by `0x7cac8`/`0x7ccc0`; waits for clock 310 (5 ticks after the displayed 0:00), then accelerates
+- Start: placed by `0x7cac8`/`0x7c7e8`/`0x7ccc0` (see "Start grid"); waits for clock 310 (5 ticks after the displayed 0:00), then accelerates
   with both start boosts and holds its lane (Head To Head: +70 while beside the player).
 - Finish: pulls to one side and stops a few segments after the line (above).
 
@@ -1802,6 +1802,79 @@ Open questions:
 - The rewind branch of the separation for a head-on hit above 20 m/s: positions may jump back by up to 32 rewinds
   per tick; not seen in game.
 - Network games (`[0x7d13a]`, `[0x4dd54]` vs `[0x4dd58]` view/local car selection) not looked at.
+
+## Start grid (research, nothing patched)
+
+Read from the code (7d21 EXE, 2026-12-07) and checked against the TRI data of all 17 tracks; nothing emulated. The
+arithmetic is simple integer code without branches that depend on runtime state other than the ones named, so the
+numbers below should be exact; "assumed" marks names of variables whose meaning was inferred.
+
+**Grid slot per car** `[0x4dca0 + 4 × car]` (0 = front), written by `0x370c0` at race setup. Race type = word
+`0x76c81` (= `[0x4da20]`), stage = word `0x76ca7` (= `[0x4da0e]`, 0 = first stage of an open road, assumed), track
+number = word `0x76ca9` (= `[0x4da12]`, > 2 = circuit).
+- Race types other than 2 and 3 (Head To Head = 1, time trial = 0, assumed): car 0 (player) = **7**, car 1 = **6**.
+- Types 2 and 3, later stage: grid slot = place in the list of words at `0x4c278` (slot i holds the car number at
+  i; presumably the finishing order of the previous stage).
+- Type 2 (single race), and type 3 (tournament) while all words `0x7d0fa`..`0x7d10a` are 0 (first race): fixed,
+  car 0..7 → slot 7, 6, 2, 3, 4, 5, 1, 0. The player always starts last.
+- Type 3 otherwise: cars sorted by the word `0x7d0d8[car]` (tournament points, assumed), most first: slot = rank.
+- The same slot also picks the opponent's driver record: `0x7dee6` passes it as the column of the letter table
+  (`0x583ec`: letter = byte `0x14038 + 8 × row + slot`), first stage only. So rows "ABCDEFGH" give a record by grid
+  slot, not by car model (see "Opponent AI").
+
+**Lane width** w, the same for every car: node 10 (index masked with `[0x5bb88]`), whole metres of its right verge
+divided by its right lanes (table `0x7d15c`). Tracks: open roads 5 m (AL, CL: 1 + 1 lanes, verge 5 m; CY: 0 + 2
+lanes, verge 10 m, node line 5 m left of x = 0); circuits TR1 9, TR2 8, TR3 5, TR4 7, TR5 14, TR6 6, TR7 6 m.
+
+**Slot g → place** (n = start node, lateral offset positive = right, metres):
+- n = 32 − 4 × ⌊g/2⌋ when there are at most 2 racers (`[0x4da2c]` ≤ 2: Head To Head, time trial), else
+  n = 32 − 2 × g. Two cars per row side by side vs. a staggered grid with one car every 2 nodes (≈ 12 m).
+- Base offset b = (g mod 2) × w − w/2 (`(−w)/2` truncated): even slots −w/2 (left of the node line), odd
+  slots +w/2 (`(−w)/2` in 16.16, truncated). If node 20 has 2 left lanes and 1 right lane (TR3 only) and g is even: b −= w (−1.5 w).
+- **Human** (`0x7c938`, from the start routine `0x7de84`, called once per race at `0x636f8`): car `+0x48` = n,
+  position x = b, z = node n z, no random. Only on circuits (track > 2) is node n x added to x and the heading
+  (`+0x10`) set to the node orientation; on open roads x is b in world x, ignoring the node's x (0.0 .. 0.66 m at
+  node 20 of the open roads; CY's −5 m makes b = +2.5 land 7.5 m right of its node line). A "no left lanes" test
+  of node 0 is computed but its result is not used (the multiplier stays 0).
+- **Racer** (`0x7c7e8`, called from the placement `0x7cac8` on the first mode-3 tick, `0x77de8` while progress
+  < 2; skipped when `[0x4da9e]`, the car model of participant 1, is 9): target offset `+0x164` = b + w × (node 0
+  has no left lanes) + `+0x33c` (the driver record's lane offset; 0 for record H, ±0.2 .. ±0.5 m for C, F, G).
+  `0x7ccc0` sets node and progress n, speed 0, yaw 0; `0x7c294` puts the car at node n + offset × road side axis
+  (road frame `0x7dbd8`), **plus a random 0 .. 1 m added to world z**, oriented along the road frame of node n.
+- Police and traffic are not on the grid: they go through the same `0x7cac8` but get a node in the traffic window
+  (`0x7c5b4`) and the centre of a random lane, `w × (random(R) + 1) − w/2` with the direction, or the negated form
+  over the left lanes for oncoming cars, plus a global offset (`0x7d308`).
+- Exception: time trial (type 0) on track 3 (TR1): `0x63706` moves the player to node 5, z = 30 m (x stays).
+
+**Head To Head** (player slot 7, opponent slot 6, both node 20 ≈ 120 m from node 0, side by side; the opponent
+starts 0 .. 1 m further ahead at random):
+
+| Track | Player (right of the node line) | Opponent (right of the node line) | Note |
+|---|---|---|---|
+| AL1..AL3, CL1..CL3 | +2.5 m in world x = +1.84 .. +2.5 m (centre of the right lane) | −2.5 m (centre of the left, oncoming lane) | 5 m apart |
+| CY1..CY3 (one way, 0 + 2 lanes) | +7.5 m (outer lane) | −2.5 + 5 = +2.5 m (inner lane) | 5 m apart, both in the direction of travel |
+| circuits except TR3 | +w/2 (TR1 4.5, TR2 4, TR4 3.5, TR5 7, TR6/TR7 3 m) | −w/2 | w apart |
+| TR3 (2 left + 1 right lane) | +2.5 m | −2.5 − 5 = −7.5 m (outer left lane) | 10 m apart, middle lane empty |
+
+The player's side is fixed by the slot (7 = odd = right), on every track and stage. With more racers (single race,
+tournament) the slots alternate left/right from the front: slot 0 node 32 left, slot 1 node 30 right, ..., slot 7
+(the player in a first single race) node 18 right; on AL/CL the even slots start in the oncoming lane.
+
+**NFSSE Reloaded** (2026-12-07): player `CarModel.reset` = node 18, offset verge_r/2, 3 m ahead (≈ node 18.5);
+opponent `opponent.gd` `grid()` = 3.5 m left of the player when there is room. On AL/CL that puts the opponent at
++2.5 − 3.5 = −1.0 m, 1 m left of the centre line instead of the centre of the left lane (−2.5 m), as seen in game;
+on CY the player stands on the lane divider (+5 m instead of +7.5 m). Matching the original for Head To Head: both
+cars at node 20 (no 3 m shift), w = floor(verge_r[10]) / lanes_r[10]; player offset +w/2 + w × (lanes_l[0] = 0);
+opponent offset −w/2 + w × (lanes_l[0] = 0) − w × (lanes_l[20] = 2 and lanes_r[20] = 1), along the road side axis of
+node 20, plus random 0 .. 1 m forward; heading along the road. On open roads this differs from the EXE only by the
+node's x (≤ 0.66 m, the EXE's player ignores it).
+
+Open questions:
+- Meaning of `[0x4da9e]` = 9 (participant 1's car model 9; the name table `0xde84` was not resolved for it) and of
+  the list `0x4c278` and the words `0x7d0d8` / `0x7d0fa` (assumed: previous-stage order, tournament points).
+- `0x5183c` (per tick while a human's node is < 12: handbrake `+0x3f5` = 1, `+0x18` = 30.0) does not touch the grid
+  (cars start at node ≥ 18); its purpose (replay or the end of a reversed track?) was not traced.
+- Not seen in game: the 0 .. 1 m forward jitter of the AI car, the 0.66 m world-x error of the player on AL3.
 
 ## Rejected / failed experiments
 
