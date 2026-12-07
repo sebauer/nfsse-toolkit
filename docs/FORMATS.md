@@ -565,14 +565,21 @@ loader marks every shape with an index-255 pixel as type `0x45`, `0x5b270`); the
 
 CL3 chunks 362–366: the last left edge A9-A10 is 21 to 53 m long, so strip 0 (`5/C000`) reaches back over the road
 of nodes 1309–1332 (A10 within 1.9–4.3 m of those nodes horizontally, −2.8 to +2.5 m in height): the overlap near
-segment 1313 is in the data, the converter adds nothing there (mode 3). `track_glb.py intrusions` finds every
-terrain strip over the road (between the barriers, 0–10 m above it, sampled at every node and half node) of nodes
-more than 24 nodes from its own chunk: on all 17 tracks only CL3, 16 strips, all strip 0 `5/C000` of the hairpin
-legs: chunks 362–365 over nodes 1316–1328 (0.3–2.6 m) and chunks 324–334, 336 over nodes 1432–1481 (0.02–8.5 m,
-the outer edge rising towards the other leg). No strip of any track lies 10–60 m over a far road, i.e. the data
-has no overpass that this rule could catch. The game never shows a pair: it draws from the viewer's block forward
-(EXE.md "Track rendering internals"; at node 1313 chunk 362 is 34 blocks ahead, beyond the stock 28; the 44-block
-Enhanced build would reach it, not checked in the game).
+segment 1313 is in the data, the converter adds nothing there (mode 3). More generally the terrain of the two
+hairpin legs (nodes about 1280–1355 and 1424–1495, strip columns 0–9) lies over each other in plan view, 0–20 m
+apart in height, and cuts through or floats over the other leg's ground; AL2 / AL22 have the same at nodes 1652–1680
+against 1740–1772 (strips 0–1, up to 29 m apart, partly crossing). The game never shows a pair: it draws from the
+viewer's block forward (EXE.md "Track rendering internals"; at node 1313 chunk 362 is 34 blocks ahead, beyond the
+stock 28; the 44-block Enhanced build would reach it, not checked in the game). `track_glb.py` (`overlaps()`) finds
+every terrain triangle pair of chunks more than 24 nodes apart that overlaps in plan with a height difference below
+30 m somewhere in the overlap (or crossing): CL3 186 strips, AL2 / AL22 28 strips, no other track. The next pairs
+are far apart (CL3 strip 0 of chunks 229–231 is 124–141 m from the road of nodes 1824–1836, AL2 44 m and more) and
+are left alone. `export` cuts each such triangle along the other one's outline into `<strip>_over<k>` meshes, and
+`intrusions` lists them with the chunks they overlap, plus the fences and props whose foot stands over the other
+leg's terrain (CL3: 10 fences, 59 props, e.g. the house `prop_795` at node 1427): NFSSE Reloaded shows each listed
+mesh only while the camera is nearer (in nodes) to its chunk than to the chunks it overlaps, so exactly one leg is
+drawn at every place, without holes; on CL3 all switches happen at camera nodes 1387–1393, the nearest switching
+mesh 102 m away.
 
 **Props in the converter's glb** (reproduced exactly by `track_glb.py` on all 17 tracks, converter rules): every
 placed-prop record i with a node inside the track becomes `prop_<i>`; the sprite quad (width × height, foot at

@@ -10,6 +10,8 @@ MIT licence applies to our own parts. Deliberate differences: terrain strips the
 names a shape the FAM lacks, EXE rule in drawn_by_game) are left out; the converter's glb has them as untextured
 (white) surfaces. The fence rules (side, terrain column, height, texture) come from the game's EXE (docs/EXE.md
 "Fences"), not from the converter; its fence rule is kept only as the reference for `compare` (fence_rule='converter').
+Terrain triangles that overlap the terrain of a far-away road part are cut along its outline into extra meshes
+'<strip>_over<k>' (overlaps(); export only, for NFSSE Reloaded's per-leg display).
 
   python3 track_glb.py export  <track.TRI> <track.FAM> <out.glb> [--no-textures]
                                    terrain strips, fences and props as glb; textures embedded when numpy and Pillow
@@ -19,10 +21,11 @@ names a shape the FAM lacks, EXE rule in drawn_by_game) are left out; the conver
                                    count, corner positions, UVs, winding, normals; --textures: embedded textures
                                    pixel by pixel (numpy, Pillow); the left-out strips are listed as intended;
                                    fences are compared in the converter's rule and the EXE rule's changes are
-                                   counted as intended; exit 1 on any other difference
+                                   counted as intended; the overlap split of export is checked by plan area
+                                   (overlap_changes); exit 1 on any other difference
   python3 track_glb.py intrusions <track.TRI> <track.FAM> [<out.json>]
-                                   terrain strips over the road of far-away nodes (CL3), see intrusions(); as JSON
-                                   for NFSSE Reloaded (tracks/<T>/<T>_intrusions.json)
+                                   the meshes over the terrain of far-away road parts (CL3, AL2 / AL22), see
+                                   overlaps(); as JSON for NFSSE Reloaded (tracks/<T>/<T>_intrusions.json)
   python3 track_glb.py shapes  <track.TRI> <track.FAM>
                                    the terrain materials against the FAM's part 0 shapes (which ones do not exist)
   python3 track_glb.py famdiff <a.FAM> <b.FAM>
@@ -497,80 +500,242 @@ def track_meshes(tri_path, fam_path, omitted=None, fence_rule='exe'):
     return terrain(d, track_name(tri_path), shapes, omitted, fence_rule) + props(d, fam_bytes, closed)
 
 
-# ---- terrain over the road of far-away nodes ----
+# ---- terrain of far-away road parts that overlaps (both legs of a hairpin) ----
+# The game draws only a window of blocks from the viewer's block forward (docs/EXE.md "Track rendering internals"), so
+# it never shows two terrain strips of far-apart road parts at once. Reloaded draws everything; where such strips
+# overlap in plan view (CL3's lighthouse hairpin, AL2 1652-1680 / 1740-1772) they cut through each other or float over
+# the other leg's ground. overlaps() splits every terrain triangle of such a pair along the other one's outline (in
+# plan): the overlapped piece goes to a mesh '<strip name>_over<k>' that NFSSE Reloaded shows only while the camera is
+# nearer (in nodes) to the strip's chunk than to every chunk it overlaps; the rest keeps the strip's name and is always
+# shown. So at every point exactly one leg's terrain is drawn and none is missing (no holes). Fences and props that
+# stand over another leg's terrain get the same rule as a whole.
 
-INTRUDE_FAR = 24        # nodes: a strip's own neighbourhood (its chunk's 5 rows +- this) is not checked
-INTRUDE_HMAX = 10.0     # metres above the road surface; no strip of any track is between 10 and 60 m over a far road
-INTRUDE_CELL = 8.0      # grid cell (m) of the triangle search
+OVERLAP_FAR = 24        # nodes between the two chunks' node ranges (4c ... 4c + 4); nearer pairs are one leg
+OVERLAP_HMAX = 30.0     # m: a pair counts when the height difference somewhere in the overlap is below this (or the
+                        # two cross). Data: CL3 has pairs up to 20 m, then 124-141 m (strip 0 of chunks 229-231 far
+                        # above the road of 1824-1836, left alone); AL2 up to 29 m, then 44 m and more
+OVERLAP_MIN_AREA = 0.01 # m2 of plan overlap of a triangle pair
+OVERLAP_CELL = 16.0     # grid cell (m) of the triangle search
 
 
-def _node_dist(n, c, count, closed):
-    """node distance of node n to chunk c's rows 4c ... 4c + 4 (circuits wrap)"""
-    lo, hi = 4 * c, 4 * c + 4
-    if lo <= n <= hi: return 0
-    d = min(abs(n - lo), abs(n - hi))
-    return min(d, count - d) if closed else d
+def _range_dist(a, b, count, closed):
+    """node distance between the node ranges a = (lo, hi) and b (circuits wrap)"""
+    def d(x, y):
+        v = abs(x - y)
+        return min(v, count - v) if closed else v
+    if closed:
+        ins = lambda n, r: (n - r[0]) % count <= (r[1] - r[0])
+    else:
+        ins = lambda n, r: r[0] <= n <= r[1]
+    if ins(a[0], b) or ins(a[1], b) or ins(b[0], a): return 0
+    return min(d(x, y) for x in a for y in b)
 
 
-def intrusions(tri_path, fam_path):
-    """terrain strips that lie over the road (between the barriers, 0 to INTRUDE_HMAX m above it) of nodes more than
-    INTRUDE_FAR nodes away from their own chunk. The game never draws such a pair at once (it draws the blocks from the
-    viewer's block forward, draw = 28 blocks; docs/EXE.md "Track rendering internals"), Reloaded sees farther and
-    shows a strip only while the camera is within `window` nodes of its chunk (half the node distance to the nearest
-    road it covers). The road is sampled at every node and half node, 9 points from the left to the right barrier.
-    -> [{chunk, strip, name, material, nodes [first, last], hits, height [min, max], distance, window}]"""
-    d = open(tri_path, 'rb').read()
-    t = tri.parse(d)
-    nodes, closed = t['nodes'], t['closed']
-    count = len(nodes)
-    grid, tris = {}, []
-    for name, mat, pos, _uvs, tr in track_meshes(tri_path, fam_path):
-        if not name.startswith('terrain_chunk_') or 'fence_' in name: continue
-        c, s = (int(x) for x in name.split('_')[2:4])
-        for a, b, e in tr:
-            pts = (pos[a], pos[b], pos[e])
-            tris.append((c, s, name, mat, pts))
-            xs = [p[0] for p in pts]; zs = [p[2] for p in pts]
-            for gx in range(math.floor(min(xs) / INTRUDE_CELL), math.floor(max(xs) / INTRUDE_CELL) + 1):
-                for gz in range(math.floor(min(zs) / INTRUDE_CELL), math.floor(max(zs) / INTRUDE_CELL) + 1):
-                    grid.setdefault((gx, gz), []).append(len(tris) - 1)
-    hits = {}
-    for n in range(count if closed else count - 1):
-        a, b = nodes[n], nodes[(n + 1) % count]
-        r, (bl, br) = a['right'], a['barrier']
-        for f in (0.0, 0.5):
-            p = [a['pos'][k] * (1 - f) + b['pos'][k] * f for k in range(3)]
-            for i in range(9):
-                u = -bl + (bl + br) * i / 8
-                x, y, z = (p[k] + r[k] * u for k in range(3))
-                for ti in grid.get((math.floor(x / INTRUDE_CELL), math.floor(z / INTRUDE_CELL)), ()):
-                    c, s, name, mat, ((x1, y1, z1), (x2, y2, z2), (x3, y3, z3)) = tris[ti]
-                    if _node_dist(n, c, count, closed) <= INTRUDE_FAR: continue
-                    den = (z2 - z3) * (x1 - x3) + (x3 - x2) * (z1 - z3)
-                    if abs(den) < 1e-9: continue
-                    l1 = ((z2 - z3) * (x - x3) + (x3 - x2) * (z - z3)) / den
-                    l2 = ((z3 - z1) * (x - x3) + (x1 - x3) * (z - z3)) / den
-                    if min(l1, l2, 1 - l1 - l2) < -1e-6: continue
-                    h = l1 * y1 + l2 * y2 + (1 - l1 - l2) * y3 - y
-                    if 0 < h < INTRUDE_HMAX:
-                        e = hits.setdefault((c, s), {'name': name, 'material': mat, 'nodes': set(), 'h': []})
-                        e['nodes'].add(n); e['h'].append(h)
+def _clip(poly, a, b, keep_left=True):
+    """convex polygon (plan points) cut by the line a -> b; keeps the left side (or the right one)"""
     out = []
-    for (c, s), e in sorted(hits.items()):
-        dist = min(_node_dist(n, c, count, closed) for n in e['nodes'])
-        out.append({'chunk': c, 'strip': s, 'name': e['name'], 'material': e['material'],
-                    'nodes': [min(e['nodes']), max(e['nodes'])], 'hits': len(e['nodes']),
-                    'height': [round(min(e['h']), 2), round(max(e['h']), 2)], 'distance': dist, 'window': dist // 2})
+    n = len(poly)
+    for i in range(n):
+        p, q = poly[i], poly[(i + 1) % n]
+        sp = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+        sq = (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])
+        if not keep_left: sp, sq = -sp, -sq
+        if sp >= 0: out.append(p)
+        if (sp >= 0) != (sq >= 0):
+            t = sp / (sp - sq)
+            out.append((p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t))
     return out
 
 
+def _area2(poly):
+    """signed plan area (counter-clockwise positive in (x, z))"""
+    n = len(poly)
+    return 0.5 * sum(poly[i][0] * poly[(i + 1) % n][1] - poly[(i + 1) % n][0] * poly[i][1] for i in range(n))
+
+
+class _Tri:
+    """one terrain triangle in plan view: ccw plan corners, plane y = a x + b z + c, barycentric map"""
+
+    def __init__(s, c, s_, k, pts, uvs):
+        s.chunk, s.strip, s.k, s.pts, s.uvs = c, s_, k, pts, uvs
+        s.p2 = [(p[0], p[2]) for p in pts]
+        s.area = _area2(s.p2)
+        s.flip = s.area < 0
+        s.ccw = s.p2[::-1] if s.flip else s.p2
+        (x1, z1), (x2, z2), (x3, z3) = s.p2
+        s.den = (z2 - z3) * (x1 - x3) + (x3 - x2) * (z1 - z3)
+        xs = [p[0] for p in s.p2]; zs = [p[1] for p in s.p2]
+        s.bb = (min(xs), max(xs), min(zs), max(zs))
+
+    def bary(s, x, z):
+        (x1, z1), (x2, z2), (x3, z3) = s.p2
+        l1 = ((z2 - z3) * (x - x3) + (x3 - x2) * (z - z3)) / s.den
+        l2 = ((z3 - z1) * (x - x3) + (x1 - x3) * (z - z3)) / s.den
+        return l1, l2, 1 - l1 - l2
+
+    def at(s, x, z):
+        """3D point and uv of the plan point (x, z) on the triangle"""
+        w = s.bary(x, z)
+        y = sum(w[i] * s.pts[i][1] for i in range(3))
+        return (x, y, z), tuple(sum(w[i] * s.uvs[i][q] for i in range(3)) for q in range(2))
+
+    def height(s, x, z):
+        w = s.bary(x, z)
+        return sum(w[i] * s.pts[i][1] for i in range(3))
+
+
+def _overlap_pairs(ts, count, closed):
+    """triangle pairs (i, j) of far-apart chunks that overlap in plan with less than OVERLAP_HMAX height difference
+    somewhere in the overlap (or crossing)"""
+    grid = {}
+    for k, t in enumerate(ts):
+        if abs(t.area) < 1e-3: continue          # (near) vertical: not split
+        for gx in range(math.floor(t.bb[0] / OVERLAP_CELL), math.floor(t.bb[1] / OVERLAP_CELL) + 1):
+            for gz in range(math.floor(t.bb[2] / OVERLAP_CELL), math.floor(t.bb[3] / OVERLAP_CELL) + 1):
+                grid.setdefault((gx, gz), []).append(k)
+    far, seen, out = {}, set(), []
+    for ks in grid.values():
+        for x in range(len(ks)):
+            for y in range(x + 1, len(ks)):
+                i, j = ks[x], ks[y]
+                if (i, j) in seen: continue
+                seen.add((i, j))
+                a, b = ts[i], ts[j]
+                cc = (a.chunk, b.chunk)
+                if cc not in far:
+                    far[cc] = _range_dist((4 * a.chunk, 4 * a.chunk + 4), (4 * b.chunk, 4 * b.chunk + 4),
+                                          count, closed) > OVERLAP_FAR
+                if not far[cc]: continue
+                if a.bb[1] < b.bb[0] or b.bb[1] < a.bb[0] or a.bb[3] < b.bb[2] or b.bb[3] < a.bb[2]: continue
+                poly = a.ccw
+                for e in range(3):
+                    poly = _clip(poly, b.ccw[e], b.ccw[(e + 1) % 3])
+                    if len(poly) < 3: break
+                if len(poly) < 3 or _area2(poly) < OVERLAP_MIN_AREA: continue
+                dh = [b.height(*p) - a.height(*p) for p in poly]
+                if min(dh) <= 0 <= max(dh) or min(abs(h) for h in dh) < OVERLAP_HMAX: out.append((i, j))
+    return out
+
+
+def _split(t, others):
+    """convex plan pieces of triangle t, each with the set of chunks of the triangles in `others` covering it"""
+    pieces = [(t.ccw, frozenset())]
+    for o in others:
+        nxt = []
+        for poly, ps in pieces:
+            rem = poly
+            for e in range(3):
+                a, b = o.ccw[e], o.ccw[(e + 1) % 3]
+                out = _clip(rem, a, b, keep_left=False)
+                if len(out) >= 3 and _area2(out) > 1e-6: nxt.append((out, ps))
+                rem = _clip(rem, a, b)
+                if len(rem) < 3: break
+            if len(rem) >= 3 and _area2(rem) > 1e-6: nxt.append((rem, ps | {o.chunk}))
+        pieces = nxt
+    return pieces
+
+
+def _covered_by(pts2, ts, grid, own, count, closed, base_y):
+    """chunks of far terrain triangles under any of the plan points (height within OVERLAP_HMAX of base_y)"""
+    out = set()
+    for (x, z), y0 in zip(pts2, base_y):
+        for k in grid.get((math.floor(x / OVERLAP_CELL), math.floor(z / OVERLAP_CELL)), ()):
+            t = ts[k]
+            if t.chunk in out or abs(t.area) < 1e-3: continue
+            if min(t.bary(x, z)) < -1e-6: continue
+            if abs(t.height(x, z) - y0) >= OVERLAP_HMAX: continue
+            if _range_dist(own, (4 * t.chunk, 4 * t.chunk + 4), count, closed) > OVERLAP_FAR: out.add(t.chunk)
+    return out
+
+
+def overlaps(meshes, count, closed, prop_node=None):
+    """split the terrain strips of `meshes` (track_meshes) where far-apart road parts overlap (see above).
+    -> (new mesh list, entries [{name, chunk, nodes [lo, hi], partners [[lo, hi], ...]}]). Terrain: one entry per
+    '_over<k>' piece (the chunks it overlaps); fences and props (prop_node {prop index: node}) as a whole when a
+    point of their foot lies over far terrain. A mesh is shown while the camera node is nearer to `nodes` than to
+    every partner range (equal: the lower range wins); without an entry always."""
+    ts, owner = [], []
+    for mi, (name, mat, pos, uvs, tris) in enumerate(meshes):
+        if not name.startswith('terrain_chunk_') or 'fence_' in name: continue
+        c, s = (int(x) for x in name.split('_')[2:4])
+        for k, tr in enumerate(tris):
+            ts.append(_Tri(c, s, k, [pos[i] for i in tr], [uvs[i] for i in tr])); owner.append(mi)
+    others = {}
+    for i, j in _overlap_pairs(ts, count, closed):
+        others.setdefault(i, []).append(ts[j]); others.setdefault(j, []).append(ts[i])
+    split = {}                                  # mesh index -> {triangle index: pieces}
+    for i, os_ in others.items():
+        split.setdefault(owner[i], {})[ts[i].k] = _split(ts[i], os_)
+    out, entries = [], []
+    for mi, m in enumerate(meshes):
+        if mi not in split: out.append(m); continue
+        name, mat, pos, uvs, tris = m
+        c = int(name.split('_')[2])
+        groups = {frozenset(): ([], [], [])}     # partner chunks -> positions, uvs, triangles
+        for k, tr in enumerate(tris):
+            if k not in split[mi]:
+                g = groups[frozenset()]
+                for i in tr: g[0].append(pos[i]); g[1].append(uvs[i])
+                n = len(g[0]); g[2].append((n - 3, n - 2, n - 1))
+                continue
+            t = _Tri(c, 0, k, [pos[i] for i in tr], [uvs[i] for i in tr])
+            for poly, ps in split[mi][k]:
+                g = groups.setdefault(ps, ([], [], []))
+                base = len(g[0])
+                for x, z in poly:
+                    p, uv = t.at(x, z); g[0].append(p); g[1].append(uv)
+                for q in range(1, len(poly) - 1):
+                    g[2].append((base, base + q + 1, base + q) if t.flip else (base, base + q, base + q + 1))
+        for n, ps in enumerate(sorted(groups, key=lambda p: sorted(p))):
+            gp, gu, gt = groups[ps]
+            if not gt: continue
+            nm = name if not ps else '%s_over%d' % (name, n)
+            out.append((nm, mat, gp, gu, gt))
+            if ps:
+                entries.append({'name': nm, 'chunk': c, 'nodes': [4 * c, 4 * c + 4],
+                                'partners': [[4 * p, 4 * p + 4] for p in sorted(ps)]})
+    # fences and props over far terrain: shown with their chunk's leg
+    grid = {}
+    for k, t in enumerate(ts):
+        for gx in range(math.floor(t.bb[0] / OVERLAP_CELL), math.floor(t.bb[1] / OVERLAP_CELL) + 1):
+            for gz in range(math.floor(t.bb[2] / OVERLAP_CELL), math.floor(t.bb[3] / OVERLAP_CELL) + 1):
+                grid.setdefault((gx, gz), []).append(k)
+    feet = {}                                    # entry name -> (chunk, points)
+    for name, mat, pos, uvs, tris in out:
+        if name.startswith('terrain_chunk_') and 'fence_' in name:
+            feet[name] = (int(name.split('_')[2]), pos[0::2])      # bottom points (pos: bottom, top per row)
+        elif name.startswith('prop_') and prop_node is not None:
+            i = int(name.split('_')[1])         # a prop as a whole: prop_<i>, prop_<i>_2, prop_<i>_<submesh>
+            if i in prop_node: feet.setdefault('prop_%d' % i, (prop_node[i] // 4, []))[1].extend(pos)
+    for name, (c, pts) in feet.items():
+        if name.startswith('prop_'):
+            y0 = min(p[1] for p in pts)
+            pts = [p for p in pts if p[1] < y0 + 0.5]
+        own = (4 * c, 4 * c + 4)
+        ps = _covered_by([(p[0], p[2]) for p in pts], ts, grid, own, count, closed, [p[1] for p in pts])
+        if ps:
+            entries.append({'name': name, 'chunk': c, 'nodes': list(own),
+                            'partners': [[4 * p, 4 * p + 4] for p in sorted(ps)]})
+    return out, entries
+
+
+def track_overlaps(tri_path, fam_path):
+    """track_meshes split by overlaps() -> (meshes, entries)"""
+    d = open(tri_path, 'rb').read()
+    t = tri.parse(d)
+    _descr, placed = prop_tables(d)
+    pn = {i: p['node'] for i, p in enumerate(placed) if 0 <= p['node'] < len(t['nodes'])}
+    return overlaps(track_meshes(tri_path, fam_path), len(t['nodes']), t['closed'], pn)
+
+
 def intrusions_export(tri_path, fam_path, out_path):
-    """intrusions() as JSON for NFSSE Reloaded (tracks/<T>/<T>_intrusions.json, next to the glb)"""
+    """the overlaps() entries as JSON for NFSSE Reloaded (tracks/<T>/<T>_intrusions.json, next to the glb)"""
+    _m, entries = track_overlaps(tri_path, fam_path)
     js = {'track': os.path.basename(tri_path).split('.')[0].upper(),
-          'rule': 'terrain strips over the road of nodes more than %d nodes away, 0..%g m above it; show a strip only '
-                  'while the camera node is within `window` nodes of its chunk (rows 4 chunk ... 4 chunk + 4)'
-                  % (INTRUDE_FAR, INTRUDE_HMAX),
-          'strips': intrusions(tri_path, fam_path)}
+          'rule': 'meshes over the terrain of road parts more than %d nodes away (height difference below %g m '
+                  'somewhere): show a mesh only while the camera node is nearer to its `nodes` than to each of '
+                  'its `partners` (equal distance: the lower range wins)' % (OVERLAP_FAR, OVERLAP_HMAX),
+          'meshes': entries}
     with open(out_path, 'w') as f: json.dump(js, f, indent=1)
     return js
 
@@ -687,7 +852,7 @@ def _pngs(fam_bytes, fam_name=''):
 
 
 def export(tri_path, fam_path, out_path, textures=True):
-    meshes = track_meshes(tri_path, fam_path)
+    meshes = track_overlaps(tri_path, fam_path)[0]
     pngs = _pngs(open(fam_path, 'rb').read(), os.path.basename(fam_path)) if textures and fam_path else None
     g = Glb()
     for name, mat, pos, uvs, tris in sorted(meshes, key=lambda m: m[0]):
@@ -790,6 +955,7 @@ def compare(tri_path, fam_path, ref_path, textures=False):
                 r['nrm_max'] = max(r['nrm_max'], dn)
     r['props'] = sum(1 for k in ours if k.startswith('prop_'))
     r['fences'] = fence_changes(tri_path, fam_path)
+    r['split'] = overlap_changes(tri_path, fam_path)
     r['tex'] = None
     if textures:
         import fam
@@ -807,8 +973,26 @@ def compare(tri_path, fam_path, ref_path, textures=False):
             else: t['differ'].append(k)
     r['ok'] = not (r['only_ours'] or r['only_ref'] or r['mesh_name'] or r['material'] or r['rotation'] or
                    r['tri_count'] or r['winding'] or r['pos_max'] > 0 or r['uv_max'] > 0 or
+                   r['split']['area_max'] > 1e-3 or
                    (r['tex'] and (r['tex']['differ'] or r['tex']['only_ref'] or r['tex']['only_ours'])))
     return r
+
+
+def overlap_changes(tri_path, fam_path):
+    """the intended split of export (overlaps()): {'strips': split strips, 'pieces': '_over<k>' meshes, 'fences',
+    'props': listed as a whole, 'area_max': largest plan area difference (m2) of a split strip against the unsplit
+    one}"""
+    plan = lambda pos, tris: sum(abs(_area2([(pos[i][0], pos[i][2]) for i in t])) for t in tris)
+    a = {m[0]: plan(m[2], m[4]) for m in track_meshes(tri_path, fam_path) if m[0].startswith('terrain_chunk_')}
+    meshes, entries = track_overlaps(tri_path, fam_path)
+    b = {}
+    for m in meshes:
+        if m[0].startswith('terrain_chunk_'): b[m[0].split('_over')[0]] = b.get(m[0].split('_over')[0], 0) + plan(m[2], m[4])
+    pieces = [e['name'] for e in entries if '_over' in e['name']]
+    split = {p.split('_over')[0] for p in pieces}
+    return {'strips': len(split), 'pieces': len(pieces), 'fences': sum('fence_' in e['name'] for e in entries),
+            'props': sum(e['name'].startswith('prop_') for e in entries),
+            'area_max': max([abs(a[k] - b.get(k, 0)) for k in a] + [0])}
 
 
 def fence_changes(tri_path, fam_path):
@@ -911,6 +1095,10 @@ def main(a):
               '(max %.2f m), other height %d, other material %d, not drawn %d, only EXE %d' % (
                   'fences', fc['converter'], fc['exe'], fc['moved'], fc['move_max'], fc['height'], fc['material'],
                   fc['not_drawn'], fc['only_exe']))
+        sp = r['split']
+        print('  %-14s %d strips cut into %d far-overlap pieces, %d fences and %d props listed (intended, export '
+              'only; compared above unsplit), plan area max difference %.2g m2' % (
+                  'overlaps', sp['strips'], sp['pieces'], sp['fences'], sp['props'], sp['area_max']))
         for k in ('only_ours', 'only_ref', 'mesh_name', 'material', 'rotation', 'tri_count', 'winding'):
             print('  %-14s %d %s' % (k, len(r[k]), r[k][:5] if r[k] else ''))
         print('  position max deviation %.3g m (%s)' % (r['pos_max'], r['pos_where']))
@@ -926,13 +1114,16 @@ def main(a):
               if r['ok'] else 'DIFFERENT')
         sys.exit(0 if r['ok'] else 1)
     elif len(a) >= 3 and a[0] == 'intrusions':
-        if len(a) >= 4: js = intrusions_export(a[1], a[2], a[3]); st = js['strips']
-        else: st = intrusions(a[1], a[2])
-        print('%s: %d strips over the road of far nodes' % (os.path.basename(a[1]), len(st)))
-        for e in st:
-            print('  %-44s over nodes %4d..%-4d (%2d) %5.2f..%5.2f m, %3d nodes from its chunk, window %d' % (
-                e['name'], e['nodes'][0], e['nodes'][1], e['hits'], e['height'][0], e['height'][1], e['distance'],
-                e['window']))
+        if len(a) >= 4: es = intrusions_export(a[1], a[2], a[3])['meshes']
+        else: es = track_overlaps(a[1], a[2])[1]
+        kinds = {}
+        for e in es:
+            k = 'fence' if 'fence_' in e['name'] else 'prop' if e['name'].startswith('prop_') else 'terrain piece'
+            kinds[k] = kinds.get(k, 0) + 1
+        print('%s: %d meshes shown only with their own road part %s' % (os.path.basename(a[1]), len(es), kinds))
+        for e in es:
+            print('  %-52s nodes %4d..%-4d partners %s' % (e['name'], e['nodes'][0], e['nodes'][1],
+                                                           ' '.join('%d..%d' % tuple(p) for p in e['partners'])))
     elif len(a) >= 3 and a[0] == 'shapes':
         shapes_report(a[1], a[2])
     elif len(a) >= 3 and a[0] == 'famdiff':
