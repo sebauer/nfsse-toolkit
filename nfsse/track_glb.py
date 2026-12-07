@@ -6,9 +6,10 @@ either. Own implementation from the format (docs/FORMATS.md "TRI track files", "
   python3 track_glb.py export  <track.TRI> <track.FAM> <out.glb> [--no-textures]
                                    terrain strips (and fences) as glb; textures embedded when numpy and Pillow are
                                    available (fam.textures), else materials without a texture
-  python3 track_glb.py compare <track.TRI> <reference.glb>
-                                   our terrain against the converter's glb, mesh by mesh: names, material, triangle
-                                   count, corner positions, UVs, winding, normals; exit 1 on a difference
+  python3 track_glb.py compare <track.TRI> <track.FAM> <reference.glb> [--textures]
+                                   our model against the converter's glb, node by node: names, material, triangle
+                                   count, corner positions, UVs, winding, normals; --textures: embedded textures
+                                   pixel by pixel (numpy, Pillow); exit 1 on a difference
   python3 track_glb.py shapes  <track.TRI> <track.FAM>
                                    the terrain materials against the FAM's part 0 shapes (which ones do not exist)
   python3 track_glb.py famdiff <a.FAM> <b.FAM>
@@ -18,7 +19,10 @@ Geometry only needs the standard library. Output holds EA-derived data: keep it 
 
 glb layout (as the converter + Blender): one node and one mesh per strip, both named
 terrain_chunk_<chunk>_<strip>_background/<group>/<shape> (fences terrain_chunk_<chunk>_<left|right>fence_<material>),
-material background/<group>/<shape>, flat normals, every node rotated +90 degrees about y. Mesh vertices are
+material background/<group>/<shape>; props: prop_<i> (i = index of the placed-prop record) for bitmaps,
+prop_<i>_2 for the second side of a two-sided bitmap (materials foreground/<slot>/0000, circuits
+foreground/0/<slot>00), prop_<i>_<submesh> for 3D models (FAM part 3 ORIP, materials props/<entry>/0/assets/<shape>);
+flat normals, every node rotated +90 degrees about y, vertices baked in place (no node translation). Mesh vertices are
 (x, y, -z) of the TRI coordinates, so the world position after the node rotation is (-z, y, -x).
 """
 import json, math, os, struct, sys
@@ -193,6 +197,207 @@ def terrain(d, track):
     return out
 
 
+# ---- props ----
+
+TWO_PI = math.pi * 2
+
+
+def _angle14(v): return ((v & 0x3fff) / 0x4000) * TWO_PI      # node orientation as the converter reads it (0..2 pi)
+
+
+def prop_tables(d):
+    """(descriptions, placed props) of a TRI as raw records; placed props: every record of the count (the list ends
+    with node -1 entries, which fall outside the node range and are skipped)"""
+    nd, npr = struct.unpack_from('<II', d, tri.PROPS)
+    o = tri.PROPS + 20
+    descr = []
+    for i in range(nd):
+        b = o + tri.PROP * i
+        flags, typ, r1, r2 = d[b:b + 4]
+        w, w2, h = struct.unpack_from('<3i', d, b + 4)
+        descr.append({'flags': flags, 'type': typ, 'res': r1, 'res2': r2, 'width': w / FIX16, 'width2': w2 / FIX16,
+                      'height': h / FIX16, 'frames': d[b + 8], 'delay': d[b + 9]})
+    o += tri.PROP * nd
+    props = []
+    for i in range(npr):
+        b = o + tri.PROP * i
+        node, di, rot = struct.unpack_from('<iBB', d, b)
+        x, y, z = struct.unpack_from('<3h', d, b + 0xa)
+        props.append({'node': node, 'descr': di, 'rotation': (rot / 256) * TWO_PI, 'offset': (x / 256, y / 256, z / 256)})
+    return descr, props
+
+
+def sprite_texture(res, closed):
+    """material of a sprite texture byte (slot = byte / 4): open roads foreground/<slot>/0000, circuits
+    foreground/0/<slot two digits>00"""
+    s = res // 4
+    return 'foreground/0/%02d00' % s if closed else 'foreground/%d/0000' % s
+
+
+def _wwww(d, b, end):
+    """[(start, end) or None] of the entries of the 'wwww' at b"""
+    assert d[b:b + 4] == b'wwww', d[b:b + 4]
+    n = struct.unpack_from('<I', d, b + 4)[0]
+    o = [b + x for x in struct.unpack_from('<%dI' % n, d, b + 8)]
+    out = []
+    for i in range(n):
+        if o[i] <= b or o[i] >= end: out.append(None); continue
+        out.append((o[i], min([x for x in o[i + 1:] if x > o[i]] + [end])))
+    return out
+
+
+def _fam(d):
+    if d[:4] != b'wwww':
+        import qfs
+        d = qfs.unpack(d)
+    n = struct.unpack_from('<I', d, 4)[0]
+    return d, list(struct.unpack_from('<%dI' % n, d, 8)) + [len(d)]
+
+
+def _shpi(d, b):
+    """[(name, w, h)] of an FSH directory, names with trailing NULs removed (as the converter's aliases)"""
+    k = struct.unpack_from('<I', d, b + 8)[0]
+    out = []
+    for i in range(k):
+        nm = d[b + 16 + 8 * i:b + 20 + 8 * i].decode('latin1').rstrip('\0')
+        o = b + struct.unpack_from('<I', d, b + 20 + 8 * i)[0]
+        out.append((nm, d[o], struct.unpack_from('<2H', d, o + 4)))
+    return out
+
+
+
+def orip(d, b):
+    """the parts of an ORIP the converter's model export uses: vertices (x, y, z) / 16 m (4 fraction bits on
+    tracks), uvs (integer texels), polygons, texture names, labels, effect polygons, vmap"""
+    assert d[b:b + 4] == b'ORIP', d[b:b + 4]
+    h = struct.unpack_from('<25I', d, b)
+    size, nv, vp, nuv, uvp, npo, pp = h[1], h[4], h[6], h[7], h[8], h[9], h[10]
+    ntex, texp, vmp, nfx, fxp, nlb, lbp = h[14], h[15], h[20], h[21], h[22], h[23], h[24]
+    named = lambda p, n: [(d[b + p + 12 * i:b + p + 12 * i + 8].split(b'\0')[0].decode('utf-8', 'ignore'), struct.unpack_from('<I', d, b + p + 12 * i + 8)[0])
+                          for i in range(n)]
+    return {'vertices': [tuple(v / 16 for v in struct.unpack_from('<3i', d, b + vp + 12 * i)) for i in range(nv)],
+            'uvs': [struct.unpack_from('<2i', d, b + uvp + 8 * i) for i in range(nuv)],
+            'polygons': [struct.unpack_from('<4B2I', d, b + pp + 12 * i) for i in range(npo)],
+            'textures': [d[b + texp + 20 * i + 8:b + texp + 20 * i + 12].decode('latin1').rstrip('\0') for i in range(ntex)],
+            'labels': named(lbp, nlb), 'fx': named(fxp, nfx),
+            'vmap': list(struct.unpack_from('<%di' % ((size - vmp) // 4), d, b + vmp))}
+
+
+def fam_models(fam_bytes):
+    """{entry of FAM part 3: (orip dict, [(shape name, type, (w, h))] of its FSH)}"""
+    d, offs = _fam(fam_bytes)
+    out = {}
+    for i, e in enumerate(_wwww(d, offs[3], offs[4])):
+        if e is None or d[e[0]:e[0] + 4] != b'wwww': continue
+        sub = _wwww(d, e[0], e[1])
+        if not sub or sub[0] is None or d[sub[0][0]:sub[0][0] + 4] != b'ORIP': continue
+        sh = _shpi(d, sub[1][0]) if len(sub) > 1 and sub[1] and d[sub[1][0]:sub[1][0] + 4] == b'SHPI' else []
+        out[i] = (orip(d, sub[0][0]), sh)
+    return out
+
+
+DEFAULT_UVS = [(0, 0), (1, 0), (1, 1), (0, 1)]
+
+
+def model_submeshes(o, shapes):
+    """the converter's split of an ORIP: one submesh per (label, effect, texture) -> [(name, texture, points, uvs,
+    triangles)], points in its OBJ axes (x, z, y) before placing. A vertex is shared per vmap index within a
+    submesh (its first uv wins); two-sided polygons twice, flip_normal reversed; type 2 polygons left out."""
+    labels = {}; fx = {}
+    for nm, pi in o['labels']: labels.setdefault(pi, nm)
+    for nm, pi in o['fx']: fx.setdefault(pi, nm)
+    size = {nm: wh for nm, _t, wh in shapes}
+    subs = {}
+    for pi, (ptype, flags, ti, _u, o3, o2) in enumerate(o['polygons']):
+        tex = o['textures'][ti]
+        parts = (['lbl__' + labels[pi]] if pi in labels else []) + (['fx__' + fx[pi]] if pi in fx else []) + \
+                ([tex] if tex else [])
+        key = '__'.join(parts)
+        if key not in subs: subs[key] = {'tex': tex, 'pts': [], 'uvs': [], 'tris': [], 'map': {}, 'faces': set()}
+        sm = subs[key]
+        mu, mv = 1, 1
+        if sm['tex'] and sm['tex'] in size:
+            w, h = size[sm['tex']]; mu, mv = 1 / w, 1 / h
+
+        def vert(k):
+            i3 = o3 + k
+            if i3 in sm['map']: return sm['map'][i3]
+            x, y, z = o['vertices'][o['vmap'][i3]]
+            sm['pts'].append((x, z, y))
+            if flags & 0x10:
+                u, v = o['uvs'][o['vmap'][o2 + k]]; sm['uvs'].append((u * mu, v * mv))
+            else: sm['uvs'].append(DEFAULT_UVS[k])
+            sm['map'][i3] = len(sm['pts']) - 1
+            return sm['map'][i3]
+
+        n = ptype & 7
+        two, flip = flags & 1, flags & 2
+        if n == 3: fw, bw = [(0, 1, 2)], [(0, 2, 1)]
+        elif n == 4: fw, bw = [(0, 1, 2), (0, 2, 3)], [(0, 2, 1), (0, 3, 2)]
+        elif ptype == 2: continue
+        else: raise ValueError('polygon type %d' % ptype)
+        for t in (fw if two or not flip else []) + (bw if two or flip else []):
+            tr = tuple(vert(k) for k in t)
+            # Blender's OBJ import drops a face whose vertices form an existing face (the back side of a
+            # two-sided polygon shares the front's vertices)
+            if frozenset(tr) in sm['faces']: continue
+            sm['faces'].add(frozenset(tr)); sm['tris'].append(tr)
+    return [(k, s['tex'], s['pts'], s['uvs'], s['tris']) for k, s in subs.items()]
+
+
+def _place(pts, angle, pos):
+    """converter: rotate about the vertical by -angle in OBJ axes, then move to pos (OBJ axes) -> TRI points"""
+    c, s = math.cos(-angle), math.sin(-angle)
+    piv = tuple(0 - p for p in pos)
+    out = []
+    for p in pts:
+        q = (p[0] * c - p[1] * s, p[0] * s + p[1] * c, p[2])
+        x, y, z = (q[k] - piv[k] for k in range(3))
+        out.append((x, z, y))          # OBJ (x, z_tri, y_tri) -> TRI
+    return out
+
+
+def props(d, fam_bytes, closed):
+    """the converter's prop meshes: bitmaps 'prop_<i>' (two-sided: plus 'prop_<i>_2'), 3D models
+    'prop_<i>_<submesh>' -> [(name, material, TRI points, uvs, triangles)]"""
+    t = tri.parse(d)
+    nodes = t['nodes']; n = len(nodes)
+    descr, placed = prop_tables(d)
+    raw = [struct.unpack_from('<H', d, tri.NODES + i * tri.NODE + 0x18)[0] for i in range(n)]
+    models = fam_models(fam_bytes) if fam_bytes is not None else {}
+    quad = [(0, 2, 3), (0, 1, 2)]
+    out = []
+    for i, p in enumerate(placed):
+        if not 0 <= p['node'] < n: continue
+        ds = descr[p['descr']]
+        nd = nodes[p['node']]['pos']
+        pos = (p['offset'][0] + nd[0], p['offset'][2] + nd[2], p['offset'][1] + nd[1])
+        ang = p['rotation'] + _angle14(raw[p['node']])
+        if ds['type'] in (4, 6):
+            w, h = ds['width'], ds['height']
+            pts = [(-w / 2, 0, h), (w / 2, 0, h), (w / 2, 0, 0), (-w / 2, 0, 0)]
+            out.append(('prop_%d' % i, sprite_texture(ds['res'], closed), _place(pts, ang, pos), DEFAULT_UVS, quad))
+            if ds['type'] == 6:
+                w2 = ds['width2']
+                pts = [(w / 2, 0, h), (w / 2, w2, h), (w / 2, w2, 0), (w / 2, 0, 0)]
+                out.append(('prop_%d_2' % i, sprite_texture(ds['res2'], closed), _place(pts, ang, pos), DEFAULT_UVS, quad))
+        else:
+            if ds['res'] not in models: raise ValueError('prop %d: no model %d in FAM part 3' % (i, ds['res']))
+            o, shapes = models[ds['res']]
+            for name, tex, pts, uvs, tris in model_submeshes(o, shapes):
+                # Blender strips trailing blanks from the OBJ object and material names
+                out.append(('prop_%d_%s' % (i, name.rstrip()), ('props/%d/0/assets/%s' % (ds['res'], tex)).rstrip(),
+                            _place(pts, ang, pos), uvs, tris))
+    return out
+
+
+def track_meshes(tri_path, fam_path):
+    d = open(tri_path, 'rb').read()
+    closed = struct.unpack_from('<H', d, 4)[0] != 0
+    fam_bytes = open(fam_path, 'rb').read() if fam_path else None
+    return terrain(d, track_name(tri_path)) + props(d, fam_bytes, closed)
+
+
 def glb_local(p):
     """mesh coordinates of a TRI point (the node rotation then makes it (-z, y, -x))"""
     return (p[0], p[1], -p[2])
@@ -216,9 +421,11 @@ def flat_mesh(pos, uvs, tris):
             k = (i, n, uvs[i])
             if k not in keys: keys[k] = len(keys)
             index.append(keys[k])
-    order = sorted(keys, key=lambda k: (k[0], keys[k]))      # Blender writes vertices in source order
+    order = sorted(keys, key=lambda k: (k[0], keys[k]))
+    # uv as the OBJ round trip stores it: v written as 1 - v, read as float32, exported as 1 - that in float32
+    fuv = lambda uv: (_f32(uv[0]), _f32(1 - _f32(1 - uv[1])))      # Blender writes vertices in source order
     remap = {keys[k]: j for j, k in enumerate(order)}
-    return ([loc[k[0]] for k in order], [k[1] for k in order], [k[2] for k in order], [remap[i] for i in index])
+    return ([loc[k[0]] for k in order], [k[1] for k in order], [fuv(k[2]) for k in order], [remap[i] for i in index])
 
 
 class Glb:
@@ -298,8 +505,7 @@ def _pngs(fam_bytes):
 
 
 def export(tri_path, fam_path, out_path, textures=True):
-    d = open(tri_path, 'rb').read()
-    meshes = terrain(d, track_name(tri_path))
+    meshes = track_meshes(tri_path, fam_path)
     pngs = _pngs(open(fam_path, 'rb').read()) if textures and fam_path else None
     g = Glb()
     for name, mat, pos, uvs, tris in sorted(meshes, key=lambda m: m[0]):
@@ -342,14 +548,14 @@ def _tris(m):
     return [tuple(i[k:k + 3]) for k in range(0, len(i), 3)]
 
 
-def compare(tri_path, ref_path, verbose=True):
-    """our terrain against the reference glb's terrain nodes; returns the result dict"""
-    d = open(tri_path, 'rb').read()
+def compare(tri_path, fam_path, ref_path, textures=False):
+    """our model (terrain, fences, props) against the reference glb, node by node; textures=True also compares
+    the embedded textures pixel by pixel (needs numpy and Pillow). Returns the result dict."""
     ours = {}
-    for name, mat, pos, uvs, tris in terrain(d, track_name(tri_path)):
+    for name, mat, pos, uvs, tris in track_meshes(tri_path, fam_path):
         p, n, u, i = flat_mesh(pos, uvs, tris)
         ours[name] = {'material': mat, 'pos': p, 'nrm': n, 'uv': u, 'idx': i}
-    ref = {k: v for k, v in read_glb(ref_path).items() if k.startswith('terrain_chunk_')}
+    ref = read_glb(ref_path)
     r = {'ours': len(ours), 'ref': len(ref), 'only_ours': sorted(set(ours) - set(ref)),
          'only_ref': sorted(set(ref) - set(ours)), 'mesh_name': [], 'material': [], 'rotation': [], 'tri_count': [],
          'winding': [], 'rotated_corners': 0, 'pos_max': 0.0, 'pos_where': None, 'uv_max': 0.0, 'uv_where': None,
@@ -381,8 +587,24 @@ def compare(tri_path, ref_path, verbose=True):
             if b['nrm']:
                 dn = max(abs(a['nrm'][x[c]][q] - b['nrm'][yy[c]][q]) for c in range(3) for q in range(3))
                 r['nrm_max'] = max(r['nrm_max'], dn)
+    r['props'] = sum(1 for k in ours if k.startswith('prop_'))
+    r['tex'] = None
+    if textures:
+        import fam
+        tx = {k: a for k, (a, _src) in fam.textures(open(fam_path, 'rb').read()).items()}
+        g = fam.glb_textures(ref_path)
+        used = {v['material'] for v in ours.values()}
+        t = r['tex'] = {'same': 0, 'differ': [], 'only_ref': [], 'only_ours': []}
+        for k in sorted(used | set(g)):
+            if k not in g:
+                if k in tx: t['only_ours'].append(k)
+                continue
+            if k not in tx: t['only_ref'].append(k); continue
+            if tx[k].shape == g[k].shape and (tx[k] == g[k]).all(): t['same'] += 1
+            else: t['differ'].append(k)
     r['ok'] = not (r['only_ours'] or r['only_ref'] or r['mesh_name'] or r['material'] or r['rotation'] or
-                   r['tri_count'] or r['winding'] or r['pos_max'] > 0 or r['uv_max'] > 0)
+                   r['tri_count'] or r['winding'] or r['pos_max'] > 0 or r['uv_max'] > 0 or
+                   (r['tex'] and (r['tex']['differ'] or r['tex']['only_ref'] or r['tex']['only_ours'])))
     return r
 
 
@@ -450,10 +672,10 @@ def main(a):
     if len(a) >= 4 and a[0] == 'export':
         n, nm, tex = export(a[1], a[2], a[3], '--no-textures' not in a)
         print('%s: %d meshes, %d materials, textures %s' % (a[3], n, nm, 'embedded' if tex else 'not embedded'))
-    elif len(a) >= 3 and a[0] == 'compare':
-        r = compare(a[1], a[2])
-        print('%s vs %s: %d / %d terrain meshes, %d triangles compared' % (
-            os.path.basename(a[1]), os.path.basename(a[2]), r['ours'], r['ref'], r['triangles']))
+    elif len(a) >= 4 and a[0] == 'compare':
+        r = compare(a[1], a[2], a[3], '--textures' in a)
+        print('%s vs %s: %d / %d meshes (%d props), %d triangles compared' % (
+            os.path.basename(a[1]), os.path.basename(a[3]), r['ours'], r['ref'], r['props'], r['triangles']))
         for k in ('only_ours', 'only_ref', 'mesh_name', 'material', 'rotation', 'tri_count', 'winding'):
             print('  %-14s %d %s' % (k, len(r[k]), r[k][:5] if r[k] else ''))
         print('  position max deviation %.3g m (%s)' % (r['pos_max'], r['pos_where']))
@@ -461,6 +683,10 @@ def main(a):
         print('  normal max deviation   %.3g' % r['nrm_max'])
         print('  triangles with rotated corner order %d, meshes with another vertex count %d' % (
             r['rotated_corners'], r['vertex_count_differs']))
+        if r['tex']:
+            t = r['tex']
+            print('  textures: %d pixel-identical, differ %s, only in ref %s, only ours %s' % (
+                t['same'], t['differ'] or '-', t['only_ref'] or '-', t['only_ours'] or '-'))
         print('  ->', 'IDENTICAL' if r['ok'] else 'DIFFERENT')
         sys.exit(0 if r['ok'] else 1)
     elif len(a) >= 3 and a[0] == 'shapes':

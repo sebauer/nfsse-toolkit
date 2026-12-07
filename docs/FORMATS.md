@@ -547,6 +547,14 @@ CL3 chunks 362–366: the last left edge A9-A10 is 21 to 53 m long, so strip 0 (
 of nodes 1309–1332 (A10 within 1.9–4.3 m of those nodes horizontally, −2.8 to +2.5 m in height): the overlap near
 segment 1313 is in the data, the converter adds nothing there (mode 3).
 
+**Props in the converter's glb** (reproduced exactly by `track_glb.py` on all 17 tracks, converter rules): every
+placed-prop record i with a node inside the track becomes `prop_<i>`; the sprite quad (width × height, foot at
+node + offset) is turned by −(prop rotation + node orientation) about the vertical; a two-sided bitmap adds
+`prop_<i>_2`, a second quad of width 2 starting at the right end of the first, at 90°. 3D props (type 1) take FAM
+part 3 entry `+0x02` (ORIP vertices with 4 fraction bits), split into `prop_<i>_<label>__<effect>__<texture>`
+submeshes, uv = texel / shape size, the same rotation and offset. What Blender changes on the way: trailing blanks of
+object and material names are dropped, and of a two-sided polygon's two faces the second (same vertices) is dropped.
+
 **Converter models.** The glb made from the output of nfs-resources-converter (Blender export) holds TRI (x, y, z) as
 (−z, y, −x) in glTF world coordinates, in metres: every AL1 node has a terrain vertex within 1.4 cm of that place.
 The terrain vertices are stored relative to the nodes with 7 fraction bits. The road plane the game builds from
