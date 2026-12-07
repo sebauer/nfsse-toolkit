@@ -602,8 +602,9 @@ def track_name(path):
     return os.path.basename(path).split('.')[0].upper()[:3]
 
 
-def _pngs(fam_bytes):
-    """{material: PNG bytes} of the FAM's textures (needs numpy and Pillow), or None"""
+def _pngs(fam_bytes, fam_name=''):
+    """{material: PNG bytes} of the FAM's textures (needs numpy and Pillow), or None; fam_name: the FAM's file name
+    (fam.LISTED_PAL)"""
     try:
         import io
         import fam
@@ -611,14 +612,14 @@ def _pngs(fam_bytes):
     except ImportError:
         return None
     out = {}
-    for k, (a, _src) in fam.textures(fam_bytes).items():
+    for k, (a, _src) in fam.textures(fam_bytes, listed=fam.LISTED_PAL.get(fam_name.upper(), ())).items():
         b = io.BytesIO(); Image.fromarray(a).save(b, 'PNG'); out[k] = b.getvalue()
     return out
 
 
 def export(tri_path, fam_path, out_path, textures=True):
     meshes = track_meshes(tri_path, fam_path)
-    pngs = _pngs(open(fam_path, 'rb').read()) if textures and fam_path else None
+    pngs = _pngs(open(fam_path, 'rb').read(), os.path.basename(fam_path)) if textures and fam_path else None
     g = Glb()
     for name, mat, pos, uvs, tris in sorted(meshes, key=lambda m: m[0]):
         png = pngs.get(mat) if pngs else None
@@ -720,7 +721,8 @@ def compare(tri_path, fam_path, ref_path, textures=False):
     r['tex'] = None
     if textures:
         import fam
-        tx = {k: a for k, (a, _src) in fam.textures(open(fam_path, 'rb').read()).items()}
+        tx = {k: a for k, (a, _src) in fam.textures(open(fam_path, 'rb').read(),
+                                                    listed=fam.LISTED_PAL.get(os.path.basename(fam_path).upper(), ())).items()}
         g = fam.glb_textures(ref_path)
         used = {v['material'] for v in ours.values()}
         t = r['tex'] = {'same': 0, 'differ': [], 'only_ref': [], 'only_ours': []}

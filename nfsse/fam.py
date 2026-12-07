@@ -104,6 +104,9 @@ def object_image(d,o,base):
 
 # glb material name prefix per FAM part, as AndyGura's converter names them (tailslab -> OBJ -> Blender -> glb)
 TEXTURE_PARTS={0:'background',1:'foreground',3:'props'}
+# textures the converter decodes with the listed !pal instead of the attached palette (hard-coded there: the attached
+# one "totally breaks" the Autumn Valley fence); the track glb (track_glb.py) follows it. Key: FAM file name.
+LISTED_PAL={'TR2_001.FAM':('background/0/ga00',)}
 
 def entries(d,b,end):
     """[(start, end)] of the entries of the 'wwww' at b (end = the container's end); empty entries left out"""
@@ -115,7 +118,7 @@ def entries(d,b,end):
         out.append((o[i],min([x for x in o[i+1:] if x>o[i]]+[end])))
     return out
 
-def textures(d,x4=True):
+def textures(d,x4=True,listed=()):
     """every 8-bit texture of parts 0, 1 and 3 under the converter's glb material name -> (RGBA array, FAM path):
     part 0 'background/<entry>/<shape>', part 1 'foreground/<entry>/<shape>', part 3 'props/<entry>/0/assets/<shape>'
     (the FSH of a 3D object is entry 1 of its 'wwww'). Shape names without trailing spaces ('top ' -> 'top'); a
@@ -123,7 +126,8 @@ def textures(d,x4=True):
     '@<shape index>'. A shape without an attached or listed palette takes the FAM's default palette, the one of the
     first shape of part 0 (as the converter; it ignores the unlisted 0x22 block of the CL1 objects, whose colours
     differ by a few steps, and CL1 part 0 entry 6 'B000' has no palette at all). Palette x 4 (x4=True) as the
-    converter, so 001 reproduces the glb's textures."""
+    converter, so 001 reproduces the glb's textures. listed: material names decoded with the FSH's listed !pal
+    instead of their attached palette (the converter's TR2 001 'background/0/ga00' exception, see LISTED_PAL)."""
     d,offs=parts(d); out={}
     e0=entries(d,offs[0],offs[1])[0]
     o0=next(o for _nm,o in fsh.parse(d,e0[0]) if d[o]==0x7b)
@@ -134,7 +138,13 @@ def textures(d,x4=True):
             if d[o]!=0x7b: continue                  # palettes (0x22, 0x24)
             k=name+'/'+nm.decode('latin1').rstrip(' \0')
             if k in out: k+='@%d'%i
-            out[k]=(shape_rgba(d,o,b,end,x4,default),'%s:%s'%(path,nm.decode('latin1')))
+            if k in listed and fsh.gpal(d,b,x4) is not None:
+                w,h=struct.unpack_from('<2H',d,o+4); pal=fsh.gpal(d,b,x4)
+                px=np.frombuffer(d,np.uint8,w*h,o+16).reshape(h,w)
+                a=np.zeros(px.shape+(4,),np.uint8); a[...,:3]=pal[px]; a[...,3]=np.where(px==255,0,255)
+                a[a[...,3]==0,:3]=0
+                out[k]=(a,'%s:%s (listed !pal)'%(path,nm.decode('latin1')))
+            else: out[k]=(shape_rgba(d,o,b,end,x4,default),'%s:%s'%(path,nm.decode('latin1')))
     for p,pre in TEXTURE_PARTS.items():
         for i,e in enumerate(entries(d,offs[p],offs[p+1])):
             if e is None: continue
