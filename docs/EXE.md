@@ -311,6 +311,25 @@ Track vertices per frame, counted from these lists (515 fit into the original bu
 |---|---|---|
 | 403..427 | 453..493 | 597..637 |
 
+### Terrain textures
+
+Static reading (CD EXE 7d21, same addresses as 86f8), 2026-12-06. Verified unless marked.
+
+- **Table** `0x60cd8`: 0x90 terrain texture ids × 8 dword pointers (one per mip level), zeroed at `0x5b3a2`.
+- **Loader** `0x5b34c`: part 0 of the FAM (`[0x63de4]`). With one FSH (circuits) it looks up, for n = 0 ... 47 and
+  letter A, B, C, the name `%02d%c0` (data `0x32d8`) and stores it at id 3n + letter; with one FSH per group (open
+  roads) it looks up `%c000` (data `0x32e8`) in entry g for id 3g + letter. `0x5b2f8` fills the 8 levels: the name's
+  last character counted up per level (`A000`, `A001`, ...); a name not found at level 0 leaves NULL, at a later level
+  the level before is copied. `0x5b1dc` looks a name up in upper case first, then in lower case. Before that
+  `0x5b270` relabels every shape that has a pixel 255 (name not starting with `!`) to type `0x45` (transparent).
+  The circuit path also fills the fence ids from `ga%d0` (data `0x32e0`; not followed further).
+- **Draw sites** `0x593df`, `0x59f27`, `0x5a404`, `0x5a738`, `0x5ac47` (and the helper `0x58484`) read
+  `[0x60cd8 + id × 32 + level × 4]` and **skip the polygon when the pointer is NULL**.
+
+So a terrain strip whose id names a letter its group lacks is not drawn at all (FORMATS.md "Terrain chunks" lists
+them: 577 strips on 10 tracks; `track_glb.py drawn_by_game` follows this rule). No group in the data has mip
+levels without level 0, so "not drawn at level 0 but at a far level" does not occur.
+
 ### Draw distance above 28 (`draw` > 28, `exe.far_track`)
 
 Why raising `[0x56618]` alone fails (static reading, confirmed with the Unicorn harness on the real track files):

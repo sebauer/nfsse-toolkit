@@ -99,7 +99,9 @@ name that occurs twice in one FSH (CL2 part 0 `A004`, a mislabelled mip level) k
 `@<shape index>`. `python3 nfsse/fam.py texcheck <001 FAM> <glb>` compares the export with the glb's embedded
 textures: all 17 track models of the English install are pixel-identical (RGB where opaque, same alpha mask) except
 TR2 `background/0/ga00`, where the converter took the listed `!pal` instead of the broken attachment (the `T01`,
-`R01` and `M01` `ga00` are fine with either). Variants lack some entries (see above): a user of the export keeps the
+`R01` and `M01` `ga00` are fine with either). That choice is hard-coded in the converter (its comment: the attached
+palette "totally breaks" the Autumn Valley fence); `fam.LISTED_PAL` holds it, `track_glb.py` uses it for the glb,
+`fam.py textures` (the variant export) does not. Variants lack some entries (see above): a user of the export keeps the
 `001` texture for a material the variant does not have.
 The slot is the one of the TRI prop description (`+0x02` / 4); an animated description (flag bit 2) shows the
 slots slot ... slot + frames − 1 in turn (EXE.md "Animated props"). `python3 nfsse/fam.py anim <TRI> <FAM> <dir>`
@@ -516,7 +518,7 @@ bitmaps: within 2 mm and 0.0001).
 end the file, except AL22, which has a 12-byte trailer (`CB+D`, u32 12, u32 `0xce9`; meaning unknown). "data" =
 checked on the 17 files; "converter" = the converter reads it so and `track_glb.py` reproduces the terrain of all 17
 converter glbs from it exactly (same mesh names, materials, triangles, winding, float32 vertex positions and UVs);
-nothing here was read in the EXE.
+only the texture id lookup was read in the EXE (EXE.md "Terrain textures").
 
 | Offset | Content | Checked |
 |---|---|---|
@@ -525,7 +527,7 @@ nothing here was read in the EXE.
 | `+0x08` | u32 0 | data |
 | `+0x0c` | u8 0 | data |
 | `+0x0d` | u8 fence: bit 7 left fence, bit 6 right fence, bits 0–5 fence texture id (the header's `+0x28` holds the id the files use most; AL1 uses 16, 45, 48 and the converter maps 16 to 48) | data (bits), converter (meaning) |
-| `+0x0e` | 10 × u8 terrain texture ids: 0–4 the strips right of the node line from the inside out, 5–9 the strips left of it from the inside out | converter |
+| `+0x0e` | 10 × u8 terrain texture ids: 0–4 the strips right of the node line from the inside out, 5–9 the strips left of it from the inside out | converter; id → shape: EXE |
 | `+0x18` | 4 rows (nodes 4c ... 4c + 3) × 11 points × 3 × i16 (x, y, z), 7 fraction bits, metres, world axes | converter |
 
 Point 0 (A0) of a row is relative to its node; points 1–5 (A1...A5, to the right) and 6–10 (A6...A10, to the left)
@@ -541,21 +543,34 @@ with A7 in the next chunk's joining row; uv u = row / 2, v = 0 / 1 per strip sid
 inwards).
 
 Texture ids: open roads id = 3 × group + letter (0 A, 1 B, 2 C), material `background/<group>/<letter>000` = FAM
-part 0 entry `group`, shape `<letter>000` (`?001`... are its mip levels); circuits `background/0/<id/3 two
-digits><letter>0`. The letter follows the slot more than the picture: per side the five slots read A B A B C from the
+part 0 entry `group`, shape `<letter>000` (`?001`... are its mip levels); circuits (part 0 has one FSH)
+`background/0/<id/3 two digits><letter>0`. EXE (static reading, EXE.md "Terrain textures"): the game builds exactly
+this table and draws nothing for an id whose shape does not exist. The letter follows the slot more than the picture: per side the five slots read A B A B C from the
 inside out in most chunks (all of CY1, CL3, CY3, AL3, TR1, TR2, TR5...TR7), A B C A B on one or both sides in the
 other chunks of AL1, AL2, AL22, CL1, CL2, CY2, TR3, TR4 (data). A group that holds only one letter is still addressed with
 that letter (CY1 group 4 only `C000`: only id 14 = 4/C; group 8 only `B000`: id 25 = 8/B). Some ids point at a
-letter the group lacks: CY1 31 / 32 (`10/B000`, `10/C000`: 41 strips at chunks 124–128, 264–265, 293–294,
-364–368, the transitions into and out of tunnels and galleries), 26 (`8/C000`, chunk 295) and 46 (`15/B000`,
-chunk 293); CL3 29 (`9/C000`, chunks 106 and 159, the ends of the canopy run 107–158). CY1 group 10 and CL3 group
-9 hold only a fully transparent `A000` (2 × 3, 4 × 5 texels, all index 255), so both look like a deliberate
-"no texture" group; the strips are real (up to 940 m² each). Which picture the game draws there (the transparent
-`A000`, nothing, or another letter) is open (EXE). The converter's glb gives these materials no texture (white).
+letter the group lacks: AL1 `14/C000` (22 strips), AL2 / AL22 `11/B000`, `11/C000` (4 + 31), AL3 `7/C000` (2), CL3
+`9/C000` (3, the ends of the canopy run 107–158), CY1 `10/B000`, `10/C000` (19 + 22: the transitions into and out of
+tunnels and galleries), `8/C000` (1), `15/B000` (1), CY2 `4/C000` (44), `11/B000`, `11/C000` (2 + 46), CY3 `5/C000`
+(7), `8/C000` (281: the outermost left strip of nearly every chunk), TR2 `01C0` (15), TR4 `02C0` (2), `10A0` (40);
+577 of the 66,240 strips (0.9 %), none on CL1, CL2, TR1, TR3, TR5–TR7. Several of the groups (AL1 14, AL2 11, AL3 7, CL3 9, CY1 10,
+CY2 11, CY3 5) hold only a fully transparent `A000` (2 × 3 ... 5 × 4 texels, all index 255), the others real
+textures. **The game draws none of these strips** (verified in the EXE: missing shape → NULL texture pointer →
+polygon skipped); the converter's glb has them as untextured (white) surfaces (the white polygons at CY1's tunnel
+ends and on the AL2 bridge), `track_glb.py` leaves them out (`drawn_by_game`). Existing shapes whose pixels are all
+index 255 (AL2 `11/A000`, CY2 `15`/`16`, TR3 `14`, TR4 `01`, TR6 `12`, TR7 `13`) are drawn, fully transparent (the
+loader marks every shape with an index-255 pixel as type `0x45`, `0x5b270`); the glb keeps them with their alpha.
 
 CL3 chunks 362–366: the last left edge A9-A10 is 21 to 53 m long, so strip 0 (`5/C000`) reaches back over the road
 of nodes 1309–1332 (A10 within 1.9–4.3 m of those nodes horizontally, −2.8 to +2.5 m in height): the overlap near
-segment 1313 is in the data, the converter adds nothing there (mode 3).
+segment 1313 is in the data, the converter adds nothing there (mode 3). `track_glb.py intrusions` finds every
+terrain strip over the road (between the barriers, 0–10 m above it, sampled at every node and half node) of nodes
+more than 24 nodes from its own chunk: on all 17 tracks only CL3, 16 strips, all strip 0 `5/C000` of the hairpin
+legs: chunks 362–365 over nodes 1316–1328 (0.3–2.6 m) and chunks 324–334, 336 over nodes 1432–1481 (0.02–8.5 m,
+the outer edge rising towards the other leg). No strip of any track lies 10–60 m over a far road, i.e. the data
+has no overpass that this rule could catch. The game never shows a pair: it draws from the viewer's block forward
+(EXE.md "Track rendering internals"; at node 1313 chunk 362 is 34 blocks ahead, beyond the stock 28; the 44-block
+Enhanced build would reach it, not checked in the game).
 
 **Props in the converter's glb** (reproduced exactly by `track_glb.py` on all 17 tracks, converter rules): every
 placed-prop record i with a node inside the track becomes `prop_<i>`; the sprite quad (width × height, foot at
