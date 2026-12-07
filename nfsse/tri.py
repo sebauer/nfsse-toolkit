@@ -21,7 +21,8 @@ NODES=0x98c            # node table: HEADER + 600*4
 NODE=36
 MAX_NODES=2400         # 4 per chunk
 CHUNK=0x120            # size of one terrain chunk (not read here)
-PROPS=NODES+MAX_NODES*NODE+600*3   # behind the node table and 600 3-byte AI speed records: prop header
+AI=NODES+MAX_NODES*NODE   # 600 3-byte records behind the node table (FORMATS.md: AI speeds?, not interpreted here)
+PROPS=AI+600*3         # behind the node table and the 600 3-byte records: prop header
 PROP=16                # prop description and placed prop: 16 bytes each
 
 def _a14(v):
@@ -62,6 +63,9 @@ def parse(d):
             'raw_angles':[slope,slant,ori],
         })
     out['nodes']=nodes
+    # the 3-byte records behind the node table, one per used chunk (the indexing by chunk is inferred from the data:
+    # the records past the chunk count hold (20, 18, 16) in 15 of the 17 files); raw bytes, meaning not checked
+    out['ai_speed']=[tuple(d[AI+3*i:AI+3*i+3]) for i in range(chunks)]
     out['prop_descr'],out['props']=_props(d)
     return out
 
@@ -120,7 +124,11 @@ def road_json(t,name):
         'prop_x':[p['offset'][0] for p in t['props']],'prop_y':[p['offset'][1] for p in t['props']],
         'prop_z':[p['offset'][2] for p in t['props']],
         'prop_width':[r(_descr(t,p)['width']) for p in t['props']],
-        'prop_height':[r(_descr(t,p)['height']) for p in t['props']]}
+        'prop_height':[r(_descr(t,p)['height']) for p in t['props']],
+        # raw u8 of the 3-byte records behind the node table, index = chunk (node // 4); order, meaning and units
+        # not checked (FORMATS.md "AI speed records ?")
+        'ai_speed_0':[a[0] for a in t['ai_speed']],'ai_speed_1':[a[1] for a in t['ai_speed']],
+        'ai_speed_2':[a[2] for a in t['ai_speed']]}
 
 def _descr(t,p):
     """Description of a placed prop. The game indexes the table without a check; a few entries point

@@ -448,6 +448,7 @@ table. "EXE" = the use was read in the code, "data" = checked against the 17 fil
 | `0x28` | u32 fence texture id ? | |
 | `0x2c` | 600 × u32 chunk offsets (0, 0x120, ...) | data |
 | `0x98c` | 2400 × 36-byte road nodes ("virtual road"); 4 × chunk count are used, the rest is zero or leftover data | EXE |
+| `0x15b0c` | 600 × 3 bytes, "AI speed records ?" (below) | data (layout only) |
 
 The game keeps the node table unchanged as its segment table `[0x57430]`; a car's segment (car `+0x48`) is a
 node index. Node record:
@@ -474,7 +475,16 @@ slope match the direction to the next node within 0.065 rad at the worst node (A
 12.48 km; most tracks 0.001); the bank of the side vector equals the slant within 0.04 rad on the circuits, on
 the open roads the two can differ (up to 0.18 rad in AL3, and small tilts where the slant is 0).
 
-**Props** (roadside objects), behind the node table and 600 3-byte AI records (`top / legal / safe speed`), at
+**AI speed records ?** 600 records of 3 × u8 between the node table and the props (`0x15b0c`..`0x16214`). Earlier
+notes call them `top / legal / safe speed`; order, meaning and units are **not verified** (no EXE reading yet). The
+indexing by chunk (record i = chunk i, nodes 4i ... 4i + 3) is only inferred from the data: in 15 of the 17 files every
+record past the chunk count is (20, 18, 16) and no used record has that value; CY2 has one other record past its
+440 chunks (479: 3, 2, 32), TR4 holds 224 other records at 256 ... 479 (42 ... 11, 9, 5: probably leftover data)
+and the default from 480 on. Value ranges of the used records: byte 0 11 ... 103, byte 1 2 ... 33, byte 2 5 ... 44;
+on the circuits bytes 1 and 2 are constant per track (9 / 5, TR6 16 / 18, TR7 18 / 16). `tri.py` exports them raw
+as `ai_speed_0`, `ai_speed_1`, `ai_speed_2` (one entry per used chunk, uninterpreted).
+
+**Props** (roadside objects), behind the node table and the 600 3-byte records above, at
 `0x16214`: u32 description count, u32 prop count, `SJBO`, u32 `0x428c`, u32 0, then the descriptions and the
 placed props, 16 bytes each. The game reads both in place: descriptions `[0x5bb84]`, props `[0x5bb94]`,
 counts at file `+0x16214` / `+0x16218` (`[0x56608]` = file start).
