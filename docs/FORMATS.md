@@ -117,7 +117,9 @@ k 0.69 ... 0.80); the T / R variants repaint both pictures (their copies often n
 pairs. TR1 `13A0` (road under the arches) is a darker repaint at another size, not a copy (listed by hand). Most long
 tunnels (CY1 ... CY3, TR3, TR4, TR6, TR7) have their own pictures, not copies. `nfsse/painted_shadows.json` is the
 reviewed list (names and numbers only); `track_glb.py export` and `fam.py textures` give a listed dark copy its bright
-twin's picture, for renderers with real light and shadow.
+twin's picture, for renderers with real light and shadow. Entries marked `keep` stay painted: the long tunnels of AL1,
+AL3 and CL2 paint walls and ceiling dark as well, and the bright road under them did not fit (only bridges and arches
+of CY1, CY2, TR1, TR5 are unpainted).
 
 The horizon `horz` is an 8-bit shape (`0x7b`): 640 pixels wide and 97 to 130 high on the open roads,
 456 to 960 wide and 110 to 279 high on the circuits (TR). 640 pixels cover 180° of heading on the open

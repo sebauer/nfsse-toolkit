@@ -854,6 +854,9 @@ class Glb:
 #     best non-copies (other pictures: light shafts, repaints) reach 0.856 (CY2 3/A000), 0.830 (TR1 13A0, other size),
 #     0.825 (TR5 09C0), 0.80 (AL3 6/B000).
 #   - several twins: the highest r, then the most used.
+#   - long tunnels keep their painting ("keep" in the list, by hand, 2026-12-07): AL1, AL3 and CL2 paint walls and
+#     ceiling dark too, so the bright road under them looked wrong (AL3 seg 612); the rule cannot tell them from
+#     bridges (runs of 12 tunnel nodes on AL1 and on CY2), so it stays a reviewed list entry.
 SHADOW_R = 0.87
 SHADOW_K = 0.9
 SHADOW_COVERED = 0.4
@@ -940,8 +943,8 @@ def shadows_list(simdata, out_path=None):
     js = {'about': 'painted shadows: per FAM file, terrain textures that are darker copies of an open-road texture, '
                    'used under roofs (bridges, arches, tunnels); export and the variant textures give the dark one '
                    'the bright twin\'s picture. Made by track_glb.py shadows (rule: SHADOW_* there, docs/FORMATS.md '
-                   '"Painted shadows"); reviewed by hand: remove an entry to keep its painted copy, entries with '
-                   '"manual" were added by hand and survive a rerun; "inherited" = a variant entry taken from the 001 pair '
+                   '"Painted shadows"); reviewed by hand: entries with "keep" (reason) keep their painted copy (export '
+                   'ignores them), entries with "manual" were added by hand; both survive a rerun; "inherited" = a variant entry taken from the 001 pair '
                    '(the variant repainted both pictures, its own copy is not detected). ids = TRI terrain texture ids [dark, bright], '
                    'k = brightness factor dark ~ k x bright, r = RGB correlation, covered = share of tunnel-mode '
                    'nodes in the chunks using the dark one, strips / chunks = its terrain strips.',
@@ -962,6 +965,8 @@ def shadows_list(simdata, out_path=None):
                 es += _inherited(js['fams'].get('%s_001.FAM' % tr, []), fp, have, '%s_001.FAM' % tr)
                 have = {e['dark'] for e in es}
             es += [e for e in old.get('fams', {}).get(name, []) if e.get('manual') and e['dark'] not in have]
+            keep = {e['dark']: e['keep'] for e in old.get('fams', {}).get(name, []) if e.get('keep')}
+            es = [dict(e, keep=keep[e['dark']]) if e['dark'] in keep else e for e in es]
             if es: js['fams'][name] = sorted(es, key=lambda e: e['dark'])
     if out_path:
         with open(out_path, 'w') as f: f.write(_shadows_json(js))

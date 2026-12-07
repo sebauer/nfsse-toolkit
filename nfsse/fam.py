@@ -162,15 +162,16 @@ def textures(d,x4=True,listed=()):
 # the road and walls under it, as a darker copy of the open texture. painted_shadows.json (next to this file; made by
 # `track_glb.py shadows`, reviewed by hand, names and numbers only) lists per FAM file name the dark copies and their
 # bright twins; textures_export / textures_check / the track glb (track_glb.py export) give a listed dark copy the
-# bright twin's picture, so a renderer with real light and shadow does the darkening itself. Remove an entry to keep
-# its painted copy.
+# bright twin's picture, so a renderer with real light and shadow does the darkening itself. An entry with "keep"
+# (reason) keeps its painted copy (long tunnels: AL1, AL3, CL2, where the dark walls need the dark road).
 SHADOWS_PATH=os.path.join(os.path.dirname(os.path.abspath(__file__)),'painted_shadows.json')
 
 def shadow_pairs(fam_name,path=SHADOWS_PATH):
     """{dark material: bright material} listed for a FAM file name ('CY1_001.FAM'); {} without a list or entry"""
     if not path or not os.path.exists(path): return {}
     js=json.load(open(path))
-    return {e['dark']:e['bright'] for e in js.get('fams',{}).get(os.path.basename(fam_name).upper(),[])}
+    return {e['dark']:e['bright'] for e in js.get('fams',{}).get(os.path.basename(fam_name).upper(),[])
+            if not e.get('keep')}
 
 def unpaint(tx,fam_name,path=SHADOWS_PATH):
     """textures() with every listed dark copy (shadow_pairs) replaced by its bright twin's picture (a new dict)"""
