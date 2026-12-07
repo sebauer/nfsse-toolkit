@@ -11,7 +11,9 @@ names a shape the FAM lacks, EXE rule in drawn_by_game) are left out; the conver
 (white) surfaces. The fence rules (side, terrain column, height, texture) come from the game's EXE (docs/EXE.md
 "Fences"), not from the converter; its fence rule is kept only as the reference for `compare` (fence_rule='converter').
 Terrain triangles that overlap the terrain of a far-away road part are cut along its outline into extra meshes
-'<strip>_over<k>' (overlaps(); export only, for NFSSE Reloaded's per-leg display).
+'<strip>_over<k>' (overlaps(); export only, for NFSSE Reloaded's per-leg display). Painted shadows (darker copies of
+open-road textures under bridges, arches and in tunnels, listed in painted_shadows.json) get their bright twin's
+picture in the glb (shadows(), fam.unpaint; export only, compare lists them).
 
   python3 track_glb.py export  <track.TRI> <track.FAM> <out.glb> [--no-textures]
                                    terrain strips, fences and props as glb; textures embedded when numpy and Pillow
@@ -26,6 +28,10 @@ Terrain triangles that overlap the terrain of a far-away road part are cut along
   python3 track_glb.py intrusions <track.TRI> <track.FAM> [<out.json>]
                                    the meshes over the terrain of far-away road parts (CL3, AL2 / AL22), see
                                    overlaps(); as JSON for NFSSE Reloaded (tracks/<T>/<T>_intrusions.json)
+  python3 track_glb.py shadows <SIMDATA dir> [<out.json> | --write]
+                                   painted shadows (darker copies of open-road textures under roofs) of every track
+                                   and FAM (001, T01, R01), see shadows(); --write updates the reviewed list
+                                   painted_shadows.json (keeps hand-made entries), which export follows
   python3 track_glb.py shapes  <track.TRI> <track.FAM>
                                    the terrain materials against the FAM's part 0 shapes (which ones do not exist)
   python3 track_glb.py famdiff <a.FAM> <b.FAM>
@@ -832,13 +838,155 @@ class Glb:
         with open(path, 'wb') as f: f.write(out)
 
 
+# ---- painted shadows (docs/FORMATS.md "Painted shadows") ----
+# The game draws unlit, so the tracks paint a roof's shadow into the textures under it: the road (and walls) under a
+# bridge, an arch or in a tunnel use their own texture ids whose pictures are darker copies of the open road's. With
+# real sun shadow and light (NFSSE Reloaded) the painted copy shows as a second dark band beside the real shadow.
+# shadows() finds them per FAM; the reviewed list is fam.SHADOWS_PATH (painted_shadows.json), which export and the
+# variant texture export (fam.unpaint) follow. Rule, from the data of all 16 tracks x 001 / T01 / R01:
+#   - the dark texture lies mainly on covered nodes: at least SHADOW_COVERED of the nodes of the chunks using it have
+#     a tunnel mode (4, 7, 9, 12, 13; bridges, arches, galleries and tunnels all carry one), its twin at most
+#     SHADOW_OPEN (open road). Open-road textures are never replaced; darker copies on open road (shaded slopes of
+#     AL2, AL3, CL3, CY2, CY3) are left alone by this.
+#   - same size and opaque mask, RGB correlation r >= SHADOW_R, brightness k = least-squares factor dark ~ k x bright
+#     below SHADOW_K. Data (001): the clear copies r 0.93 ... 0.99 (CY1, CY2, TR1, TR5); strongly darkened long-tunnel
+#     copies lose correlation to the palette steps (AL1 0.904 / 0.941, AL3 0.928, CL2 0.879, k 0.27 ... 0.66); the
+#     best non-copies (other pictures: light shafts, repaints) reach 0.856 (CY2 3/A000), 0.830 (TR1 13A0, other size),
+#     0.825 (TR5 09C0), 0.80 (AL3 6/B000).
+#   - several twins: the highest r, then the most used.
+SHADOW_R = 0.87
+SHADOW_K = 0.9
+SHADOW_COVERED = 0.4
+SHADOW_OPEN = 0.3
+SHADOW_MODES = (4, 7, 9, 12, 13)
+SHADOW_FAMS = (('ETRACKFM', '001'), ('NTRACKFM', 'T01'), ('NTRACKFM', 'R01'))
+SHADOW_TRACKS = ('AL1', 'AL2', 'AL3', 'CL1', 'CL2', 'CL3', 'CY1', 'CY2', 'CY3', 'TR1', 'TR2', 'TR3', 'TR4', 'TR5',
+                 'TR6', 'TR7')
+
+
+def texture_id(material, closed):
+    """terrain texture id of a material name (inverse of texture_name)"""
+    nm = material.split('/')[-1]
+    if closed: return int(nm[:2]) * 3 + 'ABC'.index(nm[2])
+    return int(material.split('/')[1]) * 3 + 'ABC'.index(nm[0])
+
+
+def shadow_fit(dark, bright):
+    """(k, r) of two RGBA arrays (numpy): dark ~ k x bright over the pixels opaque in both, r = correlation of the
+    RGB values; None if the sizes or the opaque masks differ (less than 90 % opaque in both)"""
+    import numpy as np
+    if dark.shape != bright.shape: return None
+    op = (dark[..., 3] > 0) & (bright[..., 3] > 0)
+    if op.mean() < 0.9: return None
+    y, x = dark[..., :3][op].astype(float).ravel(), bright[..., :3][op].astype(float).ravel()
+    if x.std() == 0 or y.std() == 0: return None
+    return float((x * y).sum() / (x * x).sum()), float(np.corrcoef(x, y)[0, 1])
+
+
+def shadows(tri_path, fam_path):
+    """painted shadow pairs of a FAM on its track (rule above) -> [{dark, bright, ids, k, r, covered, strips, chunks}]"""
+    import fam
+    d = open(tri_path, 'rb').read()
+    t = tri.parse(d)
+    modes = [n['mode'] for n in t['nodes']]
+    n = len(modes)
+    use = {}
+    for c, rec in enumerate(chunks(d)):
+        for tid in rec['textures']: use.setdefault(texture_name(tid, t['closed']), []).append(c)
+    cov = {m: sum(sum(modes[(4 * c + j) % n] in SHADOW_MODES for j in range(4)) / 4 for c in cs) / len(cs)
+           for m, cs in use.items()}
+    tx = {k: a for k, (a, _s) in fam.textures(open(fam_path, 'rb').read()).items() if k in use}
+    out = []
+    for dk in sorted(tx):
+        if cov[dk] < SHADOW_COVERED: continue
+        best = None
+        for bk in sorted(tx):
+            if bk == dk or cov[bk] > SHADOW_OPEN: continue
+            f = shadow_fit(tx[dk], tx[bk])
+            if f is None or f[0] >= SHADOW_K or f[1] < SHADOW_R: continue
+            key = (round(f[1], 4), len(use[bk]))
+            if best is None or key > best[0]: best = (key, bk, f)
+        if best:
+            _key, bk, (k, r) = best
+            out.append({'dark': dk, 'bright': bk, 'ids': [texture_id(dk, t['closed']), texture_id(bk, t['closed'])],
+                        'k': round(k, 3), 'r': round(r, 4), 'covered': round(cov[dk], 2), 'strips': len(use[dk]),
+                        'chunks': sorted(set(use[dk]))})
+    return out
+
+
+def _inherited(pairs, fam_path, have, std):
+    """the 001 pairs for a variant FAM whose own copies the rule misses: the variants repaint the open road (T: evening
+    colours, R: without lines) and the dark copy separately, so their dark one is often no longer a pixel copy of
+    their bright one (r 0.02 ... 0.84). Kept when both pictures exist and the dark one is darker (k < SHADOW_K):
+    under the roof the variant's own open road then shows, as in 001. Marked 'inherited'."""
+    import fam
+    tx = {k: a for k, (a, _s) in fam.textures(open(fam_path, 'rb').read()).items()}
+    out = []
+    for e in pairs:
+        if e['dark'] in have or e['dark'] not in tx or e['bright'] not in tx: continue
+        a, b = tx[e['dark']], tx[e['bright']]
+        k = float(a[..., :3][a[..., 3] > 0].mean() / max(b[..., :3][b[..., 3] > 0].mean(), 1))
+        if k >= SHADOW_K: continue
+        f = shadow_fit(a, b)
+        x = dict(e, k=round(f[0] if f else k, 3), r=round(f[1], 4) if f else None, inherited=std)
+        x.pop('manual', None)           # the reason stays with the 001 entry
+        out.append(x)
+    return out
+
+
+def shadows_list(simdata, out_path=None):
+    """shadows() of every track (SHADOW_TRACKS) and FAM (SHADOW_FAMS; 001 from ETRACKFM, else GTRACKFM) under
+    `simdata` -> the list (dict); written to out_path keeping its hand-made entries ('manual': reason)"""
+    js = {'about': 'painted shadows: per FAM file, terrain textures that are darker copies of an open-road texture, '
+                   'used under roofs (bridges, arches, tunnels); export and the variant textures give the dark one '
+                   'the bright twin\'s picture. Made by track_glb.py shadows (rule: SHADOW_* there, docs/FORMATS.md '
+                   '"Painted shadows"); reviewed by hand: remove an entry to keep its painted copy, entries with '
+                   '"manual" were added by hand and survive a rerun; "inherited" = a variant entry taken from the 001 pair '
+                   '(the variant repainted both pictures, its own copy is not detected). ids = TRI terrain texture ids [dark, bright], '
+                   'k = brightness factor dark ~ k x bright, r = RGB correlation, covered = share of tunnel-mode '
+                   'nodes in the chunks using the dark one, strips / chunks = its terrain strips.',
+          'thresholds': {'r_min': SHADOW_R, 'k_max': SHADOW_K, 'covered_min': SHADOW_COVERED,
+                         'twin_covered_max': SHADOW_OPEN, 'modes': list(SHADOW_MODES)},
+          'fams': {}}
+    old = json.load(open(out_path)) if out_path and os.path.exists(out_path) else {}
+    for tr in SHADOW_TRACKS:
+        tri_p = os.path.join(simdata, 'MISC', tr + '.TRI')
+        for folder, v in SHADOW_FAMS:
+            name = '%s_%s.FAM' % (tr, v)
+            fp = os.path.join(simdata, folder, name)
+            if v == '001' and not os.path.exists(fp): fp = os.path.join(simdata, 'GTRACKFM', name)
+            if not os.path.exists(fp): continue
+            es = shadows(tri_p, fp)
+            have = {e['dark'] for e in es}
+            if v != '001':
+                es += _inherited(js['fams'].get('%s_001.FAM' % tr, []), fp, have, '%s_001.FAM' % tr)
+                have = {e['dark'] for e in es}
+            es += [e for e in old.get('fams', {}).get(name, []) if e.get('manual') and e['dark'] not in have]
+            if es: js['fams'][name] = sorted(es, key=lambda e: e['dark'])
+    if out_path:
+        with open(out_path, 'w') as f: f.write(_shadows_json(js))
+    return js
+
+
+def _shadows_json(js):
+    """the list as JSON with one line per pair (reviewable diffs)"""
+    lines = ['{', ' "about": %s,' % json.dumps(js['about']), ' "thresholds": %s,' % json.dumps(js['thresholds']),
+             ' "fams": {']
+    fams = list(js['fams'].items())
+    for i, (name, es) in enumerate(fams):
+        lines.append('  %s: [' % json.dumps(name))
+        lines += ['   %s%s' % (json.dumps(e), ',' if j + 1 < len(es) else '') for j, e in enumerate(es)]
+        lines.append('  ]%s' % (',' if i + 1 < len(fams) else ''))
+    return '\n'.join(lines + [' }', '}', ''])
+
+
 def track_name(path):
     return os.path.basename(path).split('.')[0].upper()[:3]
 
 
 def _pngs(fam_bytes, fam_name=''):
     """{material: PNG bytes} of the FAM's textures (needs numpy and Pillow), or None; fam_name: the FAM's file name
-    (fam.LISTED_PAL)"""
+    (fam.LISTED_PAL; the painted shadows listed for it in painted_shadows.json get their bright twin, fam.unpaint)"""
     try:
         import io
         import fam
@@ -846,7 +994,8 @@ def _pngs(fam_bytes, fam_name=''):
     except ImportError:
         return None
     out = {}
-    for k, (a, _src) in fam.textures(fam_bytes, listed=fam.LISTED_PAL.get(fam_name.upper(), ())).items():
+    tx = fam.textures(fam_bytes, listed=fam.LISTED_PAL.get(fam_name.upper(), ()))
+    for k, (a, _src) in fam.unpaint(tx, fam_name).items():      # painted shadows: the bright twin (fam.unpaint)
         b = io.BytesIO(); Image.fromarray(a).save(b, 'PNG'); out[k] = b.getvalue()
     return out
 
@@ -957,8 +1106,9 @@ def compare(tri_path, fam_path, ref_path, textures=False):
     r['fences'] = fence_changes(tri_path, fam_path)
     r['split'] = overlap_changes(tri_path, fam_path)
     r['tex'] = None
+    import fam
+    r['unpaint'] = fam.shadow_pairs(os.path.basename(fam_path)) if fam_path else {}
     if textures:
-        import fam
         tx = {k: a for k, (a, _src) in fam.textures(open(fam_path, 'rb').read(),
                                                     listed=fam.LISTED_PAL.get(os.path.basename(fam_path).upper(), ())).items()}
         g = fam.glb_textures(ref_path)
@@ -1099,6 +1249,10 @@ def main(a):
         print('  %-14s %d strips cut into %d far-overlap pieces, %d fences and %d props listed (intended, export '
               'only; compared above unsplit), plan area max difference %.2g m2' % (
                   'overlaps', sp['strips'], sp['pieces'], sp['fences'], sp['props'], sp['area_max']))
+        up = r['unpaint']
+        print('  %-14s %d listed (intended, export only: painted_shadows.json, their bright twin embedded; compared '
+              'above as the FAM has them) %s' % ('painted shadow', len(up), ' '.join(
+                  '%s<-%s' % (k.split('/', 1)[1], v.split('/', 1)[1]) for k, v in sorted(up.items()))))
         for k in ('only_ours', 'only_ref', 'mesh_name', 'material', 'rotation', 'tri_count', 'winding'):
             print('  %-14s %d %s' % (k, len(r[k]), r[k][:5] if r[k] else ''))
         print('  position max deviation %.3g m (%s)' % (r['pos_max'], r['pos_where']))
@@ -1124,6 +1278,18 @@ def main(a):
         for e in es:
             print('  %-52s nodes %4d..%-4d partners %s' % (e['name'], e['nodes'][0], e['nodes'][1],
                                                            ' '.join('%d..%d' % tuple(p) for p in e['partners'])))
+    elif len(a) >= 2 and a[0] == 'shadows':
+        import fam
+        out = a[2] if len(a) >= 3 else None
+        js = shadows_list(a[1], fam.SHADOWS_PATH if out == '--write' else out)
+        for name, es in js['fams'].items():
+            print('%s: %d painted shadows' % (name, len(es)))
+            for e in es:
+                print('  %-20s <- %-20s ids %3d <- %-3d k %.3f r %.4f covered %.2f %3d strips chunks %s%s' % (
+                    e['dark'], e['bright'], e['ids'][0], e['ids'][1], e['k'], e['r'] or 0, e['covered'], e['strips'],
+                    ' '.join(map(str, e['chunks'][:8])) + (' ...' if len(e['chunks']) > 8 else ''),
+                    ('  MANUAL: ' + e['manual'] if e.get('manual') else '') +
+                    ('  inherited from ' + e['inherited'] if e.get('inherited') else '')))
     elif len(a) >= 3 and a[0] == 'shapes':
         shapes_report(a[1], a[2])
     elif len(a) >= 3 and a[0] == 'famdiff':

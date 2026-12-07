@@ -1,0 +1,84 @@
+{
+ "about": "painted shadows: per FAM file, terrain textures that are darker copies of an open-road texture, used under roofs (bridges, arches, tunnels); export and the variant textures give the dark one the bright twin's picture. Made by track_glb.py shadows (rule: SHADOW_* there, docs/FORMATS.md \"Painted shadows\"); reviewed by hand: remove an entry to keep its painted copy, entries with \"manual\" were added by hand and survive a rerun; \"inherited\" = a variant entry taken from the 001 pair (the variant repainted both pictures, its own copy is not detected). ids = TRI terrain texture ids [dark, bright], k = brightness factor dark ~ k x bright, r = RGB correlation, covered = share of tunnel-mode nodes in the chunks using the dark one, strips / chunks = its terrain strips.",
+ "thresholds": {"r_min": 0.87, "k_max": 0.9, "covered_min": 0.4, "twin_covered_max": 0.3, "modes": [4, 7, 9, 12, 13]},
+ "fams": {
+  "AL1_001.FAM": [
+   {"dark": "background/7/B000", "bright": "background/13/B000", "ids": [22, 40], "k": 0.445, "r": 0.9038, "covered": 1.0, "strips": 12, "chunks": [399, 400, 401, 459, 460, 461]},
+   {"dark": "background/9/A000", "bright": "background/1/A000", "ids": [27, 3], "k": 0.353, "r": 0.9407, "covered": 1.0, "strips": 12, "chunks": [399, 400, 401, 459, 460, 461]}
+  ],
+  "AL1_T01.FAM": [
+   {"dark": "background/7/B000", "bright": "background/13/B000", "ids": [22, 40], "k": 0.448, "r": 0.8969, "covered": 1.0, "strips": 12, "chunks": [399, 400, 401, 459, 460, 461]},
+   {"dark": "background/9/A000", "bright": "background/1/A000", "ids": [27, 3], "k": 0.354, "r": 0.941, "covered": 1.0, "strips": 12, "chunks": [399, 400, 401, 459, 460, 461]}
+  ],
+  "AL1_R01.FAM": [
+   {"dark": "background/7/B000", "bright": "background/13/B000", "ids": [22, 40], "k": 0.445, "r": 0.9038, "covered": 1.0, "strips": 12, "chunks": [399, 400, 401, 459, 460, 461]},
+   {"dark": "background/9/A000", "bright": "background/1/A000", "ids": [27, 3], "k": 0.293, "r": 0.021, "covered": 1.0, "strips": 12, "chunks": [399, 400, 401, 459, 460, 461], "inherited": "AL1_001.FAM"}
+  ],
+  "AL3_001.FAM": [
+   {"dark": "background/2/A000", "bright": "background/1/A000", "ids": [6, 3], "k": 0.273, "r": 0.9276, "covered": 1.0, "strips": 105, "chunks": [154, 155, 156, 157, 158, 159, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 420, 421, 422, 453, 454, 455, 456, 457, 458, 459, 460, 461, 462]}
+  ],
+  "AL3_T01.FAM": [
+   {"dark": "background/2/A000", "bright": "background/1/A000", "ids": [6, 3], "k": 0.253, "r": 0.7762, "covered": 1.0, "strips": 105, "chunks": [154, 155, 156, 157, 158, 159, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 420, 421, 422, 453, 454, 455, 456, 457, 458, 459, 460, 461, 462], "inherited": "AL3_001.FAM"}
+  ],
+  "AL3_R01.FAM": [
+   {"dark": "background/2/A000", "bright": "background/1/A000", "ids": [6, 3], "k": 0.233, "r": 0.1218, "covered": 1.0, "strips": 105, "chunks": [154, 155, 156, 157, 158, 159, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 420, 421, 422, 453, 454, 455, 456, 457, 458, 459, 460, 461, 462], "inherited": "AL3_001.FAM"}
+  ],
+  "CL2_001.FAM": [
+   {"dark": "background/4/A000", "bright": "background/1/A000", "ids": [12, 3], "k": 0.661, "r": 0.8793, "covered": 1.0, "strips": 36, "chunks": [286, 287, 288, 289, 290, 291, 292, 293, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391, 392, 393]}
+  ],
+  "CL2_T01.FAM": [
+   {"dark": "background/4/A000", "bright": "background/1/A000", "ids": [12, 3], "k": 0.655, "r": 0.8428, "covered": 1.0, "strips": 36, "chunks": [286, 287, 288, 289, 290, 291, 292, 293, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391, 392, 393], "inherited": "CL2_001.FAM"}
+  ],
+  "CL2_R01.FAM": [
+   {"dark": "background/4/A000", "bright": "background/1/A000", "ids": [12, 3], "k": 0.574, "r": 0.0404, "covered": 1.0, "strips": 36, "chunks": [286, 287, 288, 289, 290, 291, 292, 293, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391, 392, 393], "inherited": "CL2_001.FAM"}
+  ],
+  "CY1_001.FAM": [
+   {"dark": "background/2/A000", "bright": "background/1/A000", "ids": [6, 3], "k": 0.571, "r": 0.9766, "covered": 1.0, "strips": 8, "chunks": [125, 127, 365, 367]},
+   {"dark": "background/2/B000", "bright": "background/9/B000", "ids": [7, 28], "k": 0.532, "r": 0.9585, "covered": 1.0, "strips": 8, "chunks": [125, 127, 365, 367]}
+  ],
+  "CY1_T01.FAM": [
+   {"dark": "background/2/A000", "bright": "background/1/A000", "ids": [6, 3], "k": 0.567, "r": 0.9757, "covered": 1.0, "strips": 8, "chunks": [125, 127, 365, 367]},
+   {"dark": "background/2/B000", "bright": "background/9/B000", "ids": [7, 28], "k": 0.522, "r": 0.9555, "covered": 1.0, "strips": 8, "chunks": [125, 127, 365, 367]}
+  ],
+  "CY1_R01.FAM": [
+   {"dark": "background/2/A000", "bright": "background/1/A000", "ids": [6, 3], "k": 0.53, "r": 0.0524, "covered": 1.0, "strips": 8, "chunks": [125, 127, 365, 367], "inherited": "CY1_001.FAM"},
+   {"dark": "background/2/B000", "bright": "background/9/B000", "ids": [7, 28], "k": 0.532, "r": 0.9585, "covered": 1.0, "strips": 8, "chunks": [125, 127, 365, 367]}
+  ],
+  "CY2_001.FAM": [
+   {"dark": "background/2/A000", "bright": "background/1/A000", "ids": [6, 3], "k": 0.592, "r": 0.9761, "covered": 1.0, "strips": 34, "chunks": [84, 85, 86, 91, 92, 247, 248, 253, 254, 255, 311, 335, 341, 369, 385, 387, 393]},
+   {"dark": "background/2/B000", "bright": "background/1/B000", "ids": [7, 4], "k": 0.561, "r": 0.9552, "covered": 1.0, "strips": 34, "chunks": [84, 85, 86, 91, 92, 247, 248, 253, 254, 255, 311, 335, 341, 369, 385, 387, 393]}
+  ],
+  "CY2_T01.FAM": [
+   {"dark": "background/2/A000", "bright": "background/1/A000", "ids": [6, 3], "k": 0.593, "r": 0.9695, "covered": 1.0, "strips": 34, "chunks": [84, 85, 86, 91, 92, 247, 248, 253, 254, 255, 311, 335, 341, 369, 385, 387, 393]},
+   {"dark": "background/2/B000", "bright": "background/1/B000", "ids": [7, 4], "k": 0.561, "r": 0.9369, "covered": 1.0, "strips": 34, "chunks": [84, 85, 86, 91, 92, 247, 248, 253, 254, 255, 311, 335, 341, 369, 385, 387, 393]}
+  ],
+  "CY2_R01.FAM": [
+   {"dark": "background/2/A000", "bright": "background/1/A000", "ids": [6, 3], "k": 0.58, "r": 0.327, "covered": 1.0, "strips": 34, "chunks": [84, 85, 86, 91, 92, 247, 248, 253, 254, 255, 311, 335, 341, 369, 385, 387, 393], "inherited": "CY2_001.FAM"},
+   {"dark": "background/2/B000", "bright": "background/1/B000", "ids": [7, 4], "k": 0.561, "r": 0.9549, "covered": 1.0, "strips": 34, "chunks": [84, 85, 86, 91, 92, 247, 248, 253, 254, 255, 311, 335, 341, 369, 385, 387, 393]}
+  ],
+  "TR1_001.FAM": [
+   {"dark": "background/0/09A0", "bright": "background/0/07A0", "ids": [27, 21], "k": 0.727, "r": 0.9687, "covered": 0.5, "strips": 6, "chunks": [91, 102, 103]},
+   {"dark": "background/0/09B0", "bright": "background/0/07B0", "ids": [28, 22], "k": 0.7, "r": 0.9331, "covered": 0.5, "strips": 6, "chunks": [91, 102, 103]},
+   {"dark": "background/0/13A0", "bright": "background/0/01A0", "ids": [39, 3], "k": 0.76, "r": 0.83, "covered": 0.5, "strips": 6, "chunks": [91, 102, 103], "manual": "not a pixel copy: a darker repaint of the road under the rock arches (204x102 against 230x115, r 0.83 after resampling, k 0.76); TR5 has the same pair as a pixel copy (13A0 <- 01A0, r 0.958)"},
+   {"dark": "background/0/13B0", "bright": "background/0/02B0", "ids": [40, 7], "k": 0.779, "r": 0.9687, "covered": 0.5, "strips": 6, "chunks": [91, 102, 103]}
+  ],
+  "TR1_T01.FAM": [
+   {"dark": "background/0/09A0", "bright": "background/0/07A0", "ids": [27, 21], "k": 0.729, "r": 0.9691, "covered": 0.5, "strips": 6, "chunks": [91, 102, 103]},
+   {"dark": "background/0/09B0", "bright": "background/0/07B0", "ids": [28, 22], "k": 0.702, "r": 0.9335, "covered": 0.5, "strips": 6, "chunks": [91, 102, 103]},
+   {"dark": "background/0/13A0", "bright": "background/0/01A0", "ids": [39, 3], "k": 0.75, "r": null, "covered": 0.5, "strips": 6, "chunks": [91, 102, 103], "inherited": "TR1_001.FAM"},
+   {"dark": "background/0/13B0", "bright": "background/0/02B0", "ids": [40, 7], "k": 0.778, "r": 0.969, "covered": 0.5, "strips": 6, "chunks": [91, 102, 103]}
+  ],
+  "TR1_R01.FAM": [
+   {"dark": "background/0/09A0", "bright": "background/0/07A0", "ids": [27, 21], "k": 0.727, "r": 0.9687, "covered": 0.5, "strips": 6, "chunks": [91, 102, 103]},
+   {"dark": "background/0/09B0", "bright": "background/0/07B0", "ids": [28, 22], "k": 0.7, "r": 0.9331, "covered": 0.5, "strips": 6, "chunks": [91, 102, 103]},
+   {"dark": "background/0/13A0", "bright": "background/0/01A0", "ids": [39, 3], "k": 0.756, "r": null, "covered": 0.5, "strips": 6, "chunks": [91, 102, 103], "inherited": "TR1_001.FAM"},
+   {"dark": "background/0/13B0", "bright": "background/0/02B0", "ids": [40, 7], "k": 0.779, "r": 0.9687, "covered": 0.5, "strips": 6, "chunks": [91, 102, 103]}
+  ],
+  "TR5_001.FAM": [
+   {"dark": "background/0/09A0", "bright": "background/0/08A0", "ids": [27, 24], "k": 0.715, "r": 0.9913, "covered": 0.67, "strips": 6, "chunks": [91, 102, 103]},
+   {"dark": "background/0/09B0", "bright": "background/0/08B0", "ids": [28, 25], "k": 0.689, "r": 0.9559, "covered": 0.67, "strips": 6, "chunks": [91, 102, 103]},
+   {"dark": "background/0/13A0", "bright": "background/0/01A0", "ids": [39, 3], "k": 0.791, "r": 0.9579, "covered": 0.67, "strips": 6, "chunks": [91, 102, 103]},
+   {"dark": "background/0/13B0", "bright": "background/0/03B0", "ids": [40, 10], "k": 0.799, "r": 0.9844, "covered": 0.67, "strips": 6, "chunks": [91, 102, 103]}
+  ]
+ }
+}

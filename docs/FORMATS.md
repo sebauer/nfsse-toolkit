@@ -108,6 +108,17 @@ slots slot ... slot + frames − 1 in turn (EXE.md "Animated props"). `python3 n
 exports them; the converter's glb only has the first. Its textures match the `001` variant (and `R01` outside the road lines) (frame 0 within
 3 of 255 per channel; transparent pixels black).
 
+**Painted shadows.** The game draws unlit, so the tracks paint a roof's shadow into the terrain under it: the road (and
+some walls) under a bridge, an arch or in a tunnel use texture ids of their own whose pictures are darker copies of the
+open road's (CY1 `2/A000` = `1/A000` × 0.57, correlation 0.977). Found by `track_glb.py shadows` (dark texture on chunks
+whose nodes are mostly tunnel modes 4, 7, 9, 12, 13, twin on open road, same size, RGB correlation ≥ 0.87, factor
+< 0.9): AL1, AL3, CL2 (long tunnels, k 0.27 ... 0.66), CY1, CY2 (bridges, k 0.53 ... 0.59), TR1, TR5 (rock arches,
+k 0.69 ... 0.80); the T / R variants repaint both pictures (their copies often no longer correlate) and take the 001
+pairs. TR1 `13A0` (road under the arches) is a darker repaint at another size, not a copy (listed by hand). Most long
+tunnels (CY1 ... CY3, TR3, TR4, TR6, TR7) have their own pictures, not copies. `nfsse/painted_shadows.json` is the
+reviewed list (names and numbers only); `track_glb.py export` and `fam.py textures` give a listed dark copy its bright
+twin's picture, for renderers with real light and shadow.
+
 The horizon `horz` is an 8-bit shape (`0x7b`): 640 pixels wide and 97 to 130 high on the open roads,
 456 to 960 wide and 110 to 279 high on the circuits (TR). 640 pixels cover 180° of heading on the open
 roads; the shape's y centre (header `+0x0a`) is the row that lies on the true horizon (EXE.md

@@ -14,10 +14,13 @@ families"; how the game draws the horizon: docs/EXE.md "Horizon".
                                                  tracks/<T>/; docs/EXE.md "Animated props")
   python3 fam.py textures <track.FAM> <dir>      every texture of parts 0, 1, 3 as <dir>/<material>.png under the
                                                  converter's glb material name ('/' -> '_') plus <dir>/map.json; this
-                                                 is how a T01 / R01 / M01 variant replaces the 001 textures of the glb
+                                                 is how a T01 / R01 / M01 variant replaces the 001 textures of the glb;
+                                                 the painted shadows of painted_shadows.json get their bright twin
   python3 fam.py texcheck <track.FAM> <track.glb>
-                                                 compare the FAM's textures with those embedded in the converter's glb
-                                                 (001 must reproduce them); exit 1 on a difference
+                                                 compare the FAM's textures (painted shadows unpainted) with those
+                                                 embedded in a track glb (track_glb.py export; 001 must reproduce
+                                                 them; the converter's glb differs in the listed shadows); exit 1 on a
+                                                 difference
 
 The JSON holds: horizon_row = the image row that lies on the true horizon (the shape's y centre,
 header +0x0a; the game puts this row on the projected horizon line, EXE 0x4a91e), span_deg = the
@@ -155,16 +158,39 @@ def textures(d,x4=True,listed=()):
             else: fshdir(e[0],e[1],'%s/%d'%(pre,i),'p%d/%d'%(p,i))
     return out
 
+# Painted shadows (docs/FORMATS.md "Painted shadows"): the game paints the shadow of a roof (bridge, arch, tunnel) into
+# the road and walls under it, as a darker copy of the open texture. painted_shadows.json (next to this file; made by
+# `track_glb.py shadows`, reviewed by hand, names and numbers only) lists per FAM file name the dark copies and their
+# bright twins; textures_export / textures_check / the track glb (track_glb.py export) give a listed dark copy the
+# bright twin's picture, so a renderer with real light and shadow does the darkening itself. Remove an entry to keep
+# its painted copy.
+SHADOWS_PATH=os.path.join(os.path.dirname(os.path.abspath(__file__)),'painted_shadows.json')
+
+def shadow_pairs(fam_name,path=SHADOWS_PATH):
+    """{dark material: bright material} listed for a FAM file name ('CY1_001.FAM'); {} without a list or entry"""
+    if not path or not os.path.exists(path): return {}
+    js=json.load(open(path))
+    return {e['dark']:e['bright'] for e in js.get('fams',{}).get(os.path.basename(fam_name).upper(),[])}
+
+def unpaint(tx,fam_name,path=SHADOWS_PATH):
+    """textures() with every listed dark copy (shadow_pairs) replaced by its bright twin's picture (a new dict)"""
+    out=dict(tx)
+    for dk,bk in shadow_pairs(fam_name,path).items():
+        if dk in tx and bk in tx: out[dk]=(tx[bk][0],'%s (bright twin of the painted shadow %s)'%(tx[bk][1],tx[dk][1]))
+    return out
+
 def texture_file(name):
     """PNG file name of a glb material name: '/' -> '_' (background/1/A000 -> background_1_A000.png)"""
     return name.replace('/','_')+'.png'
 
 def textures_export(fam_path,out_dir):
-    """every texture as <out_dir>/<texture_file>.png plus <out_dir>/map.json {source, palette, textures: {material
-    name: {file, size, fam}}}. Returns (map.json path, map)."""
-    tx=textures(open(fam_path,'rb').read()); os.makedirs(out_dir,exist_ok=True)
+    """every texture as <out_dir>/<texture_file>.png plus <out_dir>/map.json {source, palette, painted_shadows,
+    textures: {material name: {file, size, fam}}}; listed painted shadows get their bright twin (unpaint). Returns
+    (map.json path, map)."""
+    tx=unpaint(textures(open(fam_path,'rb').read()),fam_path); os.makedirs(out_dir,exist_ok=True)
     files={}; js={'source':os.path.basename(fam_path).upper(),'palette':'6-bit x 4 (as the converter)',
-                 'transparent':'palette index 255: alpha 0, colour black','textures':{}}
+                 'transparent':'palette index 255: alpha 0, colour black',
+                 'painted_shadows':shadow_pairs(fam_path),'textures':{}}
     for k,(a,src) in sorted(tx.items()):
         fn=texture_file(k)
         assert fn.lower() not in files,(k,files.get(fn.lower()))   # case-insensitive file systems
@@ -187,10 +213,11 @@ def glb_textures(glb_path):
     return out
 
 def textures_check(fam_path,glb_path):
-    """compare textures() of a FAM (the converter's 001) with a glb's embedded textures. -> dict: same (pixel
+    """compare textures() of a FAM (the converter's 001; listed painted shadows unpainted, as track_glb.py export
+    embeds them) with a glb's embedded textures. -> dict: same (pixel
     identical, RGB compared where opaque), differ [(name, max, mean, pixels)], alpha [names with another
     transparency mask], size [(name, fam w x h, glb w x h)], missing [glb materials the FAM has no texture for]"""
-    tx=textures(open(fam_path,'rb').read()); g=glb_textures(glb_path)
+    tx=unpaint(textures(open(fam_path,'rb').read()),fam_path); g=glb_textures(glb_path)
     r={'same':[],'differ':[],'alpha':[],'size':[],'missing':[],'glb':len(g),'fam':len(tx)}
     for k,ga in sorted(g.items()):
         if k not in tx: r['missing'].append(k); continue
