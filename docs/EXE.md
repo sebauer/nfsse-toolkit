@@ -539,6 +539,7 @@ mode, `+0x0c` easing counter, `+0x1c` position, `+0x28` pointer to the followed 
 offset turned into the world, `+0x38` the camera's own track segment, `+0x40`/`+0x4c` angles (pitch, heading,
 roll; 2^24 per turn), `+0x58` pointer to the car's angles (car `+0x0c`), `+0x6c` current offset, `+0x78`
 camera heading, `+0x7c` offset step, `+0x88` view object, `+0x8c` mirror view object (`0xe8e28`), `+0x90` car.
+`+0x0c` counts updates; the look-at types 1 ... 4 set it to 2 on every update, so for them it never runs out.
 
 **Mode table** at *data* `0xe80f0`, 0x58 bytes per mode (set by `0x14b00`, F-key cycling `0x1494c`;
 `0x482b0` is a developer key handler that moves the offsets of the current mode):
@@ -547,13 +548,16 @@ camera heading, `+0x7c` offset step, `+0x88` view object, `+0x8c` mirror view ob
 |---|---|
 | `+0x00` | view object index: `0xe8de8 + 32 × i` (0 = fov 85, 1 = fov 96) |
 | `+0x04` | offset x, y, z in metres in the car's frame (y up, z forward; x right assumed from the cockpit's −0.4 for the driver's seat) |
+| `+0x10` | pointer to the target heading, written by the update (car `+0x10`; type 4: the road heading) |
 | `+0x14` | look-ahead distance for the look-at modes (20 or 12 m) |
 | `+0x18` | behaviour type: 0 cockpit, 1/2 road-following with a sideways shift, 3 rigid chase, 4 road heading |
 | `+0x1c`, `+0x20`, `+0x24` | next mode for the view key (other car / not racing / own car in a race) |
 | `+0x2c` | easing shift (offset and heading move by 1/2^n of the gap per update) |
-| `+0x38`, `+0x3c` | copied to camera `+0x68` and `+0x0c` (transition length in updates) |
-| `+0x40` | mode to switch to after the transition (−1 = none) |
-| `+0x48`, `+0x54` | start offset and its flag for the transition modes |
+| `+0x30` | step flag of `0x13630`: 0 = step (target − current) >> shift, else / shift (0 in all modes) |
+| `+0x38`, `+0x3c` | copied to camera `+0x68` and `+0x0c`; `+0x3c` = 0 also makes `0x14b00` copy the table offset as the current one (mode 0 only), all other modes ease from the camera's current offset |
+| `+0x40` | mode to switch to when the move ends (−1 = none) |
+| `+0x44` | the move ends when the current offset z >= this (modes 8, 10, 11: −3.5 m), `0x13cfe` |
+| `+0x48`, `+0x54` | start offset and its flag: copied as the current offset by `0x14b00` only when switching from a mode <= 3 (or to mode 8), with the crash timer at 0 and a good attitude (`0x14c02` ... `0x14c52`) |
 
 | Mode | View | Offset (x, y, z) m | Type | fov |
 |---|---|---|---|---|
@@ -561,14 +565,22 @@ camera heading, `+0x7c` offset step, `+0x88` view object, `+0x8c` mirror view ob
 | 1 | in the car, centre | 0, 0.9, 0 | 0 | 96 |
 | 2 | chase, close | 0, 1.7, −4.0 | 3, shift 3 | 96 |
 | 3 | chase, far | 0, 2.8, −6.2 | 3, shift 3 | 96 |
-| 4 ... 7, 9, 12, 13 | road cameras (other cars, replay) | e.g. 0, 4.0, −16 | 1 / 4 | 96 |
-| 8, 10, 11 | transitions back into the cockpit (90 / 40 updates) | | | 96 |
+| 4, 5, 6, 7 | road cameras (view key outside a race) | 0, 4.0, −16 / 0, 3.8, −8 / 0, 3.8, −8 / 0, 3.0, −6.2 | 1, shift 5, look 20 / 12 / 20 / 12 m; 6, 7 start offset 0, 1.5, −3 | 96 |
+| 8 | start camera (see "Race start"), then mode 0 | −0.4, 0.9, 0 | 4, shift 5, look 20 m, start offset 0, 9, −38, ends at z −3.5 | 96 |
+| 9 | fixed | 0, 3.0, −12 | 0 | 96 |
+| 10, 11 | move back into the seat, then mode 0 / 1 | −0.4, 0.9 (mode 10: PBS `0x36c`), 0 | 3, shift 4, ends at z −3.5 | 96 |
+| 12 | road camera | 0, 6.0, −16 | 4, shift 5, look 12 m, start offset 0, 1.5, −3 | 96 |
+| 13 | crash camera (see "Crash camera") | 0, 2.8, −10 | 4, shift 4, look 12 m | 96 |
+
+[s; the rows read from the EXE's table at *data* `0xe80f0`, 2026-12-07.] Mode 2 also has the start offset
+0, 1.3, −2.7.
 
 With the own car in a race the view key follows `+0x24`: 0, 1, 2, 3, then 10 (a 40-update move back to the
 driver's seat) and 0. Which of these the manual calls "chase" is not checked.
 
-**Update `0x136b0`** (called from the frame routine `0x5bc40` under the flags `[0x65c8c]`/`[0x63e1c]`, and
-at a mode change; whether once per physics tick or per drawn frame is not traced). For modes 2 and 3:
+**Update `0x136b0`** (called once per world step at `0x51f0f` in `0x519d8`, right after the crash camera check
+`0x6324c` [s]; also from the frame routine `0x5bc40` under the flags `[0x65c8c]`/`[0x63e1c]` (not traced when), and
+at a mode change `0x14c6a`). For modes 2 and 3:
 
 - Camera heading `+0x78` += (car heading − camera heading, wrapped) >> 3 (`0x13cc3`); the offset `+0x6c`
   moves towards the table offset by the same shift (`0x13630`, only visible after a mode change).
@@ -582,8 +594,10 @@ at a mode change; whether once per physics tick or per drawn frame is not traced
   the chase-far camera sits ~3.9 m above the car at −10 %, 2.8 m level, ~1.95 m at +10 % (static reading).
   NFSSE Reloaded interpolates the inputs (car pitch, roll, position for the slope term) between physics ticks
   for drawing; the game's values are per tick.
-- Under a flag of the car's view (`+0x88` → `+0x512` = 4) the camera is kept at most 6 m above the ground
-  (`0x13e9a`); not ported.
+- 6 m clamp (`0x13e85` ... `0x13eb4`, all types 1 ... 4): when the car's `+0x88` → `+0x512` is 4 the camera y is
+  kept at most 6 m above the road plane of the camera's segment (`0x14c9c`). Car `+0x88` is the car itself (set
+  in the car init, `0x50ae6`) and `+0x512` the car mode: 4 = the crash mode. So the clamp acts only while the
+  car crashes [s]. Ported (nfsse-reloaded `crash_camera.gd`).
 - Walls (`0x13eb7` ... `0x14067`): the camera tracks its own segment (`0x4f534`; it jumps to the car's
   segment if more than 16 apart) and its offset across the road is clamped to the barrier distances of that
   node (node `+2`, `+3`).
@@ -591,9 +605,42 @@ at a mode change; whether once per physics tick or per drawn frame is not traced
   look-at point in these modes: on a level road the horizon is on the projection centre, row 224 of 480
   (see "Projection").
 
-The look-at modes (types 1, 2, 4) aim at a point `+0x14` metres ahead of the car along the road direction,
-taken over ±12 segments (`0x13968`), and shift the camera sideways against the car's offset from the road
-centre (× 1.5 for type 1, × 0.5 for type 2). Not ported.
+**Types 1 ... 4** (`0x138e3` ... `0x1414c`) [s]: the camera segment jumps to the car's (and the position to the
+car's) when they are more than 16 apart (`0x13930`). Road direction: node seg + 12 − (seg − 12), blended with
+the next segment's by the progress `+0x39d` / 0x600 (`0x13968` ... `0x13a45`, atan2 `0x3e7ec`). Look point =
+car + that direction × `+0x14` m, at the car's height; its heading and pitch are taken from the camera position
+of the last update (`0x13ad0`, `0x13ae2`: horizontal distance `0x13368`). Type 1 / 2 write the sideways shift
+−1.5 × / −0.5 × the car's offset from the middle between the verges (node `+0`, `+1`; 0 where node `+0x16` >> 6
+≠ 0) into the table's own offset x; types 3 / 4 make the target heading the car's / the road's. Offset step
+(`0x13630`) and heading step by the shift, then the end check (`0x13cdb` ... `0x13d4c`). The offset is turned by
+the camera heading (types 3, 4) or the road heading (1, 2), by the car's pitch and roll for type 3, and by the
+look pitch for mode 13 only (`0x13d92`); slope term, 6 m clamp, walls as above. View (`0x1406a`): heading =
+camera heading (types 3, 4, modes 10, 13) or the look heading; pitch = 1.25 × car pitch (type 3) or the look
+pitch; roll = the car's (type 3) or 0. The types are ported for modes 10, 11 (type 3) and 13 (type 4); modes
+4 ... 7, 9, 12 (other cars, outside a race) are not.
+
+**Crash camera** [s, unless marked] (ported: nfsse-reloaded `crash_camera.gd`, `verify/crash_camera.gd`).
+
+- Attitude `0x14de8(car)` → 1 = ok: (car `+0x10` − node `+0x18` << 10 of the car's node), wrapped once by 2^24,
+  strictly within ±0x1e0000 (30/256 turn, 42.2°), and |roll `+0x14`| <= 0x240000 and |pitch `+0x0c`| <= 0x240000
+  (36/256 turn, 50.6°). So also facing the wrong way. [emulated: `verify/emu/crash_cam.py`, 24 attitudes equal]
+- Timer `[0x65c98]`: 0 at the race init (`0x635c8`); every crash tick sets it to 60 (`0x1d7db`, in `0x1cfe0` before
+  the countdown, whatever happens); the end of the crash clears it (drive on `0x1cfa7`, put back `0x1da5d`).
+- `0x6324c(car)`, once per world step from `0x51f05` (car `[0x5c24c + 4 × [0x4dd54]]`), before the camera update
+  `0x51f0f`: timer − 1 if > 0. If mode `+0` ≠ next mode `+4`, or mode <= 3 or = 10: a bad attitude sets the timer
+  to 60 and, from modes <= 3, 10, 11, switches to mode 13 (`0x14b00`); a good one with mode ≠ next and the timer
+  at 0 switches back: next 0 → mode 10, next 1 → mode 11, else the next mode. Mode 10 / 11 has mode ≠ next, so
+  this switch (and with it a second camera update) repeats on every tick of the move back after a crash: it runs
+  twice as fast as after the view key (Reloaded: ~8 ticks from mode 13).
+- `0x14b00(cam, mode)`: a switch to a mode <= 3, 10 or 11 with a bad attitude becomes mode 13 with the camera
+  heading = the node's orientation (`0x14b16` ... `0x14b52`); the next mode `+4` is not written (only the view key
+  and the end of a move do; with `[0x7d13a]` or `[0x65c90]` set, mode 0 / 10 turn into 1 / 11). Then `+0x5c`,
+  `+0x60`, `+0x64` = 0 and one update at once.
+- View key `0x1494c`: next = table `+0x24` of the current mode (own car in a race); a next mode <= 3, 10 or 11 is
+  refused while the timer runs (`0x14aa9`: `+4` restored, nothing switched).
+- In effect: a crash in any view with the car past the limits shows mode 13 until the crash ends, then the view
+  comes back at once (cockpit and centre seat through 10 / 11); without a crash (wrong way, a spin, a hard tilt)
+  mode 13 holds 2 s after the attitude is good again. Unconfirmed in the game.
 
 **Projection.** `0x14154` sets the view: `0x83c5b(fov/2, fov/2, width, height)` with the screen rectangle of
 the view (`0xe85c0 + 0x2a8 × resolution + 40 × index`; 640×480 for the full view). It computes
@@ -687,7 +734,8 @@ gear's column in the neutral row; 12 at the new gear's column in the neutral row
 Drawn: `gate`, then `lth1`, `lth2`, `lth3`, `nob1` centred at pivot + k × trunc((knob − pivot) / 4); without
 boot shapes `nob1` alone at the knob. [s]
 
-**Radar detector `0x30214`.** Level `[0xa814]` = (64 − |segment distance to a car with `+0x512` = 4 (police)|) / 8,
+**Radar detector `0x30214`.** Level `[0xa814]` = (64 − |segment distance to a car with `+0x512` = 4 (police?
+`+0x512` is the car mode, 4 = the crash mode, see "Car physics": not resolved)|) / 8,
 clamped 0 ... 6 (`0x80164`), halved when the police car is behind. The big light blinks via `[0x4b9f8]`
 (`0x803fe`); the first *level* small lights use `smlt`, the rest `smdk`. [s] NFSSE Reloaded has no police: all dark.
 
@@ -1165,8 +1213,9 @@ kick exact, body within millimetres for 10–15 ticks, then the runs diverge (ch
   mode 5 = bridge) or 3.25 m (`[0xa5cc]`); mode 4 adds the ceiling plane P + 7B.
 - **End** thresholds `0xf70a`, `0x8f5`, `0xb333`, `0xe666`. **Reset** uses the lane width table `0x7d15c` (built at
   `0x7df41`, half lane width as offset). **Drive on** `0x1ceb4`: yaw = (−w.y · 40.74 − yaw) / 2.
-- **Not ported:** the traffic check `0x1d7fd`, car-to-car contact in mode 4, other cars than the player in mode 4,
-  the crash camera (mode 60). `crash_sound` / `crash_impact` are set by the port; the sound code plays them
+- **Crash camera:** every crash tick sets `[0x65c98]` = 60 (`0x1d7db`), drive on (`0x1cfa7`) and put back
+  (`0x1da5d`) clear it; the camera side is in "Camera", "Crash camera" (mode 13, not "mode 60"). Ported.
+- **Not ported:** the traffic check `0x1d7fd`, car-to-car contact in mode 4, other cars than the player in mode 4. `crash_sound` / `crash_impact` are set by the port; the sound code plays them
   separately (see Car sound).
 
 ## Car sound (research, nothing patched)
