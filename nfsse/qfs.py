@@ -78,7 +78,9 @@ def pack(d):
     nl=n-lit; out.append(0xfc+nl); out.extend(d[lit:n])
     return bytes(out)
 def decode(b):
-    """any EA compressed file: RefPack (0x10fb/0x11fb) or Huffman (0x30fb..0x35fb)"""
+    """any EA compressed file: RefPack (0x10fb/0x11fb), Huffman (0x30fb..0x35fb) or BTree (0x46fb)"""
     if (b[0]&0xf0)==0x30:
         import huff; return huff.decode(b)
+    if b[0]==0x46 and b[1]==0xfb:
+        import btree; return btree.decode(b)
     return unpack(b)

@@ -315,6 +315,17 @@ Elias-gamma-like `getnum`. The clue symbol introduces a run (`getnum` > 0: repea
 a literal byte (`0` + bit 0) or end of stream (`0` + bit 1). Note the decoder quirk for numbers
 whose prefix has ≥ 16 zero bits (one extra value bit), kept for compatibility.
 
+## EA BTree (`btree.py`)
+
+Type `46 FB`: byte-pair substitution. Header: u24 BE unpacked size, clue byte (escape), node count n, then n
+triples `code, left, right`. In the data stream the clue byte is followed by one literal byte; a node code expands
+to left then right, recursively, where a child counts as a node only if it was defined earlier in the table; any
+other byte stands for itself. Only 4 files per language use it, all in the menus: `FRONTEND/(G)ART/TRACKSEL/ALPBST`,
+`CHECK/AL2`, `CY1`, `LOOP3` (`.QFS`; English and German installs checked). Every stream ends with `clue, 00`
+right after the last output byte (end marker; `btree.decode` stops at the header size before reading it). Not
+checked against the game's decoder; every file unpacks to exactly the header size and the SHPI size field matches.
+`qfs.decode` dispatches to it.
+
 ## BAMF blit lists (`masks.py`)
 
 After rendering, the game copies the frame to banked VESA memory using precomputed lists:
