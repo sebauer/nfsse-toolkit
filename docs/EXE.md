@@ -576,7 +576,12 @@ at a mode change; whether once per physics tick or per drawn frame is not traced
   `0x585b8`, `0x5855c`). Position = car position + turned offset (`0x13805`).
 - Slope term (`0x13dbe`): the slope of the car's node and the next one, weighted by the car's progress in the
   segment (car `+0x39d`, out of 0x600), × 1.5, halved when positive (uphill); y += sin(that) × z offset / 2:
-  the camera rises behind the car downhill and drops uphill.
+  the camera rises behind the car downhill and drops uphill. Confirmed by disassembly (`0x13dbe` ... `0x13e74`):
+  node slopes << 10 to 2^24 per turn, weights out of 0x600, × 1.5 via `>> 2` and `>> 8`, halved if > 0, sin
+  `0x80b00` takes 65536 per turn, × (offset z >> 9), i.e. × z / 2. With the offset turned by the car's pitch
+  the chase-far camera sits ~3.9 m above the car at −10 %, 2.8 m level, ~1.95 m at +10 % (static reading).
+  NFSSE Reloaded interpolates the inputs (car pitch, roll, position for the slope term) between physics ticks
+  for drawing; the game's values are per tick.
 - Under a flag of the car's view (`+0x88` → `+0x512` = 4) the camera is kept at most 6 m above the ground
   (`0x13e9a`); not ported.
 - Walls (`0x13eb7` ... `0x14067`): the camera tracks its own segment (`0x4f534`; it jumps to the car's
