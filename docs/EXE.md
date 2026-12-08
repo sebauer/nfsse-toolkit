@@ -1119,7 +1119,7 @@ table at `0x36290` (cy 0, cl 1, al 2, tr1 3, tr2 4, tr6 5, tr3 6, tr7 7, tr4 8),
 
 | Branch | Entry 0 (road) | Entries 1 / 2 (shoulder) |
 |---|---|---|
-| track 2, stage 2 (AL3) | 1.0 / 1 / 0.2, no flag | 0.297 (`0x4c`) / 1 / 0.1, flag 1 on entry 1; entry 2's flag is not written (stays from the last race, 0 in the first race after the start: BSS) |
+| track 2, stage 2 (AL3) | 1.0 / 1 / 0.2, no flag | 0.297 (`0x4c`) / 1 / 0.1, flag 1 on entry 1; entry 2's flag is not written (stays from the last race, 0 in the first race after the start: BSS, beyond the initialised pages of the data object; 1 after a race on any other track, whose branch sets it). All AL3 snow nodes use entry 2, so the gravel tyre sound and the cockpit shake in the snow depend on the race before. nfsse-reloaded takes 1 |
 | track 3 (TR1) | same | 1.0 / 20 / 0.2, flag |
 | track ≥ 4 | same | 1.2 (`0x133`) / 1 / 0.2, flag |
 | default (CY, CL, AL1, AL2) | same | 0.797 (`0xcc`) / 15 (`0xf00`) / 0.35 (`0x5999`), flag |
