@@ -243,7 +243,8 @@ vertices in model units, scale, box, textures, labels, effect points, morphs, wh
 `roll_radius` (half the tyre quad's height), `body_gap` (how far the body side reaches beyond the tyre),
 `steer_morph` / `steer_full_deg`, submeshes by part / texture / label / render group with triangles) and the
 textures as RGBA PNGs (index 254 in the 'off' colour, plus `<shape>_254.png` as a mask; `<shape>_cop.png` with
-the indices 250 ... 253, else 0). EA artwork: it stays out of the repository.
+the indices 250 ... 253, else 0). With `--no-low` the low-poly model and its `low_*` textures are left out (NFSSE
+Reloaded draws the high-poly model at every distance). EA artwork: it stays out of the repository.
 
 ### Car material maps (`car_materials.py`; not a game format)
 
@@ -288,6 +289,8 @@ python3 nfsse/car_materials.py suggest <car model dir> <out.json>            # f
 python3 nfsse/car_materials.py preview <car model dir> <map.json> <out.png> [scale]   # classes tinted in
 python3 nfsse/car_materials.py check   <map.json> [<car model dir>]          # validate (and against the car)
 ```
+
+`--no-low` (any of the three): leave the low-poly model out, also when the export holds it.
 
 `<car model dir>` = a `cfm.py export` folder (`<dir>/<CAR>.json` + PNGs). The heuristic (`classify`): tail-light
 texels (index 254 mask) and saturated red / orange / yellow away from the paint hue = light; near black (value

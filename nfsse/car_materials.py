@@ -10,6 +10,7 @@ the game, so they can live in a repository (NFSSE Reloaded: materials/<CAR>.json
   python3 car_materials.py preview <car model dir> <map.json> <out.png> [scale]
                                                                      the textures with the classes tinted in
   python3 car_materials.py check   <map.json> [<car model dir>]       validate (letters, sizes, regions)
+  --no-low (any command): leave the low-poly model out, also when the export holds it
 
 <car model dir> = the export of cfm.py (<dir>/<CAR>.json + the texture PNGs), e.g. nfsse-reloaded/cars/model/F512TR.
 The heuristic (classify()) is a proposal only: correct it by hand in the JSON (edit the grid letters, or better
@@ -40,13 +41,14 @@ def load_model(d):
     with open(os.path.join(d, car + '.json')) as f: return car, json.load(f)
 
 
-def body_textures(js):
-    """Key -> file entry of every texture a body submesh of the high or low model uses (no tyre pictures: the
+def body_textures(js, low=True):
+    """Key -> file entry of every texture a body submesh of the high or (with `low`) low model uses (no tyre pictures: the
     renderer draws the tyres itself), plus the shapeless '@' slots (flat colour, e.g. F512TR '@red', entry None).
     Key = the PNG's name without '.png' (the low model's textures are 'low_<name>': both models may have a
     'frnt'), the '@' slots by their name."""
     out = {}
-    for m in js['models'].values():
+    for k, m in js['models'].items():
+        if k == 'low' and not low: continue
         files = m.get('texture_files', {})
         for s in m['submeshes']:
             t = s.get('texture')
@@ -142,10 +144,10 @@ def _majority(a):
     return np.array(list(LETTERS))[res]
 
 
-def suggest(d):
+def suggest(d, low=True):
     """The heuristic map of the car exported to `d`."""
     car, js = load_model(d)
-    tex = body_textures(js)
+    tex = body_textures(js, low)
     imgs = {}
     for n, f in tex.items():
         if f is None: continue
@@ -208,7 +210,7 @@ def _in_poly(U, V, poly):
     return inside
 
 
-def check(m, d=None):
+def check(m, d=None, low=True):
     """A list of problems of map `m` (empty = valid); with `d` also against the car's textures."""
     err = []
     if m.get('format') != FORMAT: err.append('format is not %s' % FORMAT)
@@ -232,7 +234,7 @@ def check(m, d=None):
         if name not in LETTER: err.append('classes: unknown class %r' % name)
     if d:
         _, js = load_model(d)
-        tex = body_textures(js)
+        tex = body_textures(js, low)
         for n in tex:
             if n not in tx: err.append('%s: texture of the model without an entry (drawn as paint)' % n)
         for n in tx:
@@ -242,12 +244,12 @@ def check(m, d=None):
     return err
 
 
-def preview(d, m, scale=4):
+def preview(d, m, scale=4, low=True):
     """A sheet of the car's body textures, each texel tinted with its class colour (half and half), class
     legend on top."""
     from PIL import ImageDraw
     _, js = load_model(d)
-    tex = body_textures(js)
+    tex = body_textures(js, low)
     col = {c[0]: c[2] for c in CLASSES}
     tiles = []
     for n in sorted(tex):
@@ -271,8 +273,10 @@ def preview(d, m, scale=4):
 
 
 def main(a):
+    low = '--no-low' not in a
+    a = [x for x in a if x != '--no-low']
     if len(a) >= 3 and a[0] == 'suggest':
-        m = suggest(a[1])
+        m = suggest(a[1], low)
         _write(m, a[2])
         for n, e in m['textures'].items():
             if e.get('grid'):
@@ -280,10 +284,10 @@ def main(a):
                 print('%-6s ' % n + '  '.join('%s %4.1f%%' % (NAME[c], 100.0 * s.count(c) / len(s)) for c in LETTERS if s.count(c)))
     elif len(a) >= 4 and a[0] == 'preview':
         with open(a[2]) as f: m = json.load(f)
-        preview(a[1], m, int(a[4]) if len(a) > 4 else 4).save(a[3])
+        preview(a[1], m, int(a[4]) if len(a) > 4 else 4, low).save(a[3])
     elif len(a) >= 2 and a[0] == 'check':
         with open(a[1]) as f: m = json.load(f)
-        err = check(m, a[2] if len(a) > 2 else None)
+        err = check(m, a[2] if len(a) > 2 else None, low)
         for e in err: print(e)
         print('OK' if not err else '%d problem(s)' % len(err))
         return 1 if err else 0

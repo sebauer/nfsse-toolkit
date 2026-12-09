@@ -5,9 +5,10 @@ A CFM is a 'wwww' container of four parts: 0 = high-poly ORIP, 1 = its SHPI text
 scale): docs/FORMATS.md "Car models"; how the game uses them: docs/EXE.md "Car model".
 
   python3 cfm.py info   <CFM>                          header, textures, labels, effect points, morphs
-  python3 cfm.py export <CFM or CARFAMS dir> <out dir> [cars]
+  python3 cfm.py export [--no-low] <CFM or CARFAMS dir> <out dir> [cars]
                                                        <out>/<CAR>/<CAR>.json + <CAR>/<texture>.png
-                                                       (a dir: every car with a CFM, or the listed cars)
+                                                       (a dir: every car with a CFM, or the listed cars;
+                                                       --no-low: without the low-poly model and its textures)
 
 NFSSE Reloaded reads its cars/model/<CAR>/ (python3 nfsse/cfm.py export <CARFAMS> <nfsse-reloaded>/cars/model).
 Textures are RGBA PNGs in the CFM's own '!PAL' (6-bit VGA), index 255 transparent. Index 254 (the tail
@@ -15,7 +16,7 @@ lights, recoloured by the game) is written in the car's 'off' colour; <texture>_
 those pixels (255 = index 254) so NFSSE Reloaded can switch the brake lights; <texture>_cop.png keeps the police
 blinker indices 250..253 (L8, the index itself, else 0) for textures that use them.
 
-JSON (one entry per model, 'high' and 'low'): vertices in model units (game axes: x right, y up, z forward,
+JSON (one entry per model, 'high' and, without --no-low, 'low'): vertices in model units (game axes: x right, y up, z forward,
 1 unit = 1/128 m, i.e. world 16.16 = unit << 9), scale = metres per unit. Triangles are grouped into
 submeshes by part (body or a wheel), texture, label and render group (inside / surface / outside, the game's
 drawing order); each submesh has its own vertex list (positions in model units, uv 0..1) and triangles ordered
@@ -266,7 +267,7 @@ def save_textures(tex,pal,dst,prefix,tail_off):
                 'cop_pixels':cop,'cop_mask':prefix+n+'_cop.png' if cop else None}
     return out
 
-def export(path,outdir,car=None):
+def export(path,outdir,car=None,low=True):
     d,offs=container(open(path,'rb').read())
     car=(car or os.path.splitext(os.path.basename(path))[0]).upper()
     t=CAR_TYPE.get(car,-1)
@@ -278,6 +279,7 @@ def export(path,outdir,car=None):
                    'brake_pedal_above':BRAKE_LIGHT_PEDAL,'cop_blinkers':list(range(COP_FIRST,COP_FIRST+4))},
         'models':{}}
     for key,mp,tp,prefix in (('high',0,1,''),('low',2,3,'low_')):
+        if key=='low' and not low: continue
         if len(offs)<=tp or d[offs[mp]:offs[mp]+4]!=b'ORIP': continue
         info,tex,pal=model(d,offs[mp],offs[tp],car)
         info['texture_files']=save_textures(tex,pal,dst,prefix,off)
@@ -286,6 +288,7 @@ def export(path,outdir,car=None):
     return js
 
 def main(a):
+    low='--no-low' not in a; a=[x for x in a if x!='--no-low']
     if len(a)>=2 and a[0]=='info':
         d,offs=container(open(a[1],'rb').read())
         print('parts',[(o,d[o:o+4]) for o in offs])
@@ -307,7 +310,7 @@ def main(a):
         else: paths=[a[1]]
         for p in paths:
             if not os.path.exists(p): sys.exit('missing '+p)
-            js=export(p,a[2])
+            js=export(p,a[2],low=low)
             h=js['models'].get('high')
             print('%s: %d polygons, box %s m, wheels %s, %d submeshes%s'%(js['car'],h['polygon_count'],h['bbox']['size_m'],
                   ''.join(sorted(h['wheels'])) and ','.join(sorted(h['wheels'])),len(h['submeshes']),

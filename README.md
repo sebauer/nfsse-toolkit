@@ -68,7 +68,7 @@ python3 nfsse/bnk.py export <file.BNK | dir> <out dir>             # WAV per slo
 python3 nfsse/dash.py info   <game>/SIMDATA/DASH <car>             # shapes and point lists
 python3 nfsse/dash.py export <game>/SIMDATA/DASH <out dir> [cars]  # PNG per shape + JSON per car
 python3 nfsse/cfm.py info   <CFM>                                  # header, textures, labels, morphs
-python3 nfsse/cfm.py export <game>/SIMDATA/CARFAMS <out dir> [cars] # mesh JSON + texture PNGs per car
+python3 nfsse/cfm.py export <game>/SIMDATA/CARFAMS <out dir> [cars] # mesh JSON + texture PNGs per car (--no-low: no low-poly model)
 python3 nfsse/car_materials.py suggest <out dir>/<CAR> <CAR>.json   # material map proposal (see FORMATS.md)
 python3 nfsse/le.py <start>:<end>                                  # disassemble NFS.EXE (hex addresses)
 ```
