@@ -1468,7 +1468,8 @@ Static reading of the CD EXE (7d21), 2026-12-11; nothing emulated. Car fields: `
   not checked). Drawn only when it changes (`[0x4b918]`), one yellow digit at (580, 5).
 - **Reloaded** (`race_order.gd`): the same lap counter at node 0 and status; order = finished cars by finish time,
   then the running ones by (lap − 1) × nodes + the fractional node (segment + share of the way to the next node, the
-  tie-break `+0x39d` folded in); no traffic in the order; time trial 1/1 (no records). Laps default 2.
+  tie-break `+0x39d` folded in); no traffic in the order; time trial 1/1 (no records). Laps default 2. Deviation: a
+  reverse over the line takes no lap off (the highest lap reached counts; nfsse-reloaded docs/PORT_STATUS.md).
 
 ## Track node modes and the end of the road (ported in nfsse-reloaded `track_modes.gd`, `race_end.gd`)
 
