@@ -1354,13 +1354,15 @@ Not compared with the running game yet except the bar's positions.
   (144, 5, 19), grey reference time (31, 8, 13), speed red 3 digits (262, 2, 27), gear (378, 5), miles
   (440, 5, 19), laps (448, 5, 19, total at x 498), position (580, 5).
 - **Clock.** `[0x65c94]` runs at 60 Hz; the bar shows mm:ss.t (`0x2d3ac`, t = ticks % 60 / 6). Open roads: the
-  race clock; circuits: the time of the current lap (`0x30da8`). Grey time: circuits `[0x5c20c]` (assumed: the
-  best lap), open roads the record of the track section from the records table `[0x76ce4]`.
+  race clock; circuits: the time of the current lap (`0x30da8`). Grey time: circuits `[0x5c20c]`, the best lap of
+  the view car (read 2026-12-11, see "Race positions and results"), open roads the record of the track section from
+  the records table `[0x76ce4]`.
 - **Speed** mph = m/s × `0x23d70`/65536 (2.24, `0x2de09`); the metric switch `[0x7d140]` selects km/h.
   **Miles left** (open roads) in tenths: segments × 3 × 16 / 1600 (`0x2dfd4`; km: / 1000), finish segment
   `[0x5c164]`. **Laps** (circuits): lap, then the label's "/", total `[0x5c160]`.
 - **Race position** (`0x2e368`): the icon at the right end of the bar is the race position ("n/2" or "n/8",
-  label `head`), *not* a ticket or police indicator; the bar has no police item.
+  label `head`), *not* a ticket or police indicator; the bar has no police item. How it is computed: "Race positions
+  and results" below.
 - **Tachometer** (`0x31168`, outside views only; exterior HUD `0x314e4`; needle `0x5f382` / `0x311b6`): angle
   425 + 600 × rpm / redline in 1/1024 circle (x by cos, y by sin, screen y down: 0 rpm lower left, clockwise),
   rpm clamped to redline + 980 (PBS `0x0ac`); tip at 3/4 of the half size of `tach` from its centre (`0x5f3cf`),
@@ -1427,6 +1429,47 @@ Not compared with the running game yet except the bar's positions.
 - **Open:** what the game draws in rows 416–479 below its 640×384 window in the chase views; split times and
   the other race modes.
 
+## Race positions and results (ported in nfsse-reloaded `race_order.gd`, `race_end.gd`, `hud.gd`)
+
+Static reading of the CD EXE (7d21), 2026-12-11; nothing emulated. Car fields: `+0x48` segment, `+0x4c` progress,
+`+0x50` lap, `+0x39d` distance past the node, `+0x47d` car number. Records: 0x1d2 bytes per car from `0x6ea80`
+(see "Car slots"). [s] = seen in the code, meaning not read further.
+
+- **Lap counter** (in the segment update `0x5056c`, every car): circuits (`[0x5bb80]` ≠ 0) count a lap when the old
+  segment is above `[0x5c164]` − 2 and the new one below 2 (`0x505a6`): the race time (clock − 300) goes to the record
+  at + 4 × lap (`0x505d1`), then the lap + 1. Back over the line (old below 2, new above `[0x5c164]` − 2) the lap
+  − 1 (`0x506b3`). On circuits `[0x5c164]` = the node count (`[0x5bb8c]` × 4, set with the laps at `0x63971` →
+  `0x506dc`), so the line is node 0; the grid (nodes 18 … 32, "Start grid") lies past it and the lap counter starts at
+  1 (`0x50846`, `0x50d0b`), so the first lap is shorter by the grid's distance. For the view car the new lap's time
+  (record[lap − 1] − record[lap − 2]) below `[0x5c20c]` becomes the best lap (`[0x5c208]` = 1) with a message
+  (`0x722b4` with `0x2c9c` / `0x2cac` [s]); on the last lap (lap = total) message `0x2cbc` [s] (data has
+  `finallap.eas`).
+- **Progress** `+0x4c` = (lap − 1) × nodes + segment on circuits, the segment on open roads (`0x506cb`).
+- **Laps** `[0x5c160]` = race description `[0x4dd14]` (`0x63949`), from the menu word `[0x76cc5]` (`0x36ca9`;
+  default 4, `0x38f78`; the menu's choices were not traced; string "%d Lap race").
+- **Race status** (`0x5162c`, `0x516d4`): circuits by the lap: below 1 → 1, above `[0x5c160]` → 2 (finished),
+  else 0; open roads by the segment (see the next section). Status ≠ 0 hands the human's car to the take-over
+  `0x10180` on circuits too.
+- **Finish time** (`0x51760`, per car): while its finish time (record + 0x1bc) is 0, status 2 writes clock − 300
+  there and into the record at + 4 × (lap − 1); status 1 on a car number below `[0x5c190]` writes −999 (`0xfffffc19`)
+  [s]. For the view car outside a single race (`[0x4da20]` ≠ 0) its place = 1 + the racers (`[0x4da2c]`) with a
+  finish time ≠ 0 below its own, into record + 0x1ca.
+- **Order** (list sort `0x518c0`, bubble sorts that swap only on "greater", so equal cars keep their order): the
+  order list `0x5c298` by segment `+0x48` (tie `+0x39d`) and the rank list `0x5c274` by progress `+0x4c` (tie
+  `+0x39d`), both ascending (index 0 = the last car). `+0x39d` (`0x51598`) = the car's distance along its node's
+  direction past the node; at the car reset 10 × car number (`0x50c1b`), so the grid order holds until the first
+  update.
+- **Positions** (loop `0x2e40e` inside the painter `0x2e368`): every car of `[0x4da38]` (traffic and police too) in
+  rank order gets byte `[0x4bd33 + car]` = cars − index and record + 0x1ca the same. The player's shown position:
+  finished (`0x516d4` = 2): 1 + the racers with a finish time ≠ 0 below his own (`0x2e396`); else single race / time
+  trial (`[0x4da20]` = 0): 1 if `[0x6ea6c]` > 0, else 2 (`[0x6ea6c]` is the signed time difference the bar shows at
+  `0x2e20e`, presumably against the record's split [s]); head to head (1): 2 if the player's rank index is at most
+  the opponent's, else 1; tournament: cars − index (with traffic in the count; whether a tournament has traffic was
+  not checked). Drawn only when it changes (`[0x4b918]`), one yellow digit at (580, 5).
+- **Reloaded** (`race_order.gd`): the same lap counter at node 0 and status; order = finished cars by finish time,
+  then the running ones by (lap − 1) × nodes + the fractional node (segment + share of the way to the next node, the
+  tie-break `+0x39d` folded in); no traffic in the order; time trial 1/1 (no records). Laps default 2.
+
 ## Track node modes and the end of the road (ported in nfsse-reloaded `track_modes.gd`, `race_end.gd`)
 
 Static reading of every reader of TRI node byte `+0x07` (nothing run in emulation). No mode changes the
@@ -1456,7 +1499,8 @@ physics, the walls or the camera; the game uses it for sound, geometry, the mirr
 
 **Race status and the take-over** (`0x5162c`, read by the input routine `0x10400`). Open road: segment < 12 gives
 status 1 and the car's z is held at ≥ 18 m (`0x516a2`); segment > `[0x5c164]` (= nodes − 181, `0x63959`) gives
-status 2 (finished). A status ≠ 0 hands the car to `0x10180`:
+status 2 (finished). Circuits: by the lap counter (lap below 1 → 1, above the race's laps → 2; "Race positions and
+results"). A status ≠ 0 hands the car to `0x10180`:
 - Phase 1 (state 1): throttle off, handbrake on, full lock (30 units) for 6 ticks towards the nearer barrier,
   then full lock the other way.
 - Phase 2 (state 2), once the car is within 11.25° of square to the road: brake 250, steering follows the
