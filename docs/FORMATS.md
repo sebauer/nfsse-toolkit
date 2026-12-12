@@ -203,7 +203,8 @@ centre (vertical axis), by 23 ... 37° depending on car and side (Viper 26.6° l
 (`lt` at negative x), looked up by `0x65fb6`; `bkll` / `bklr` mark the tail light polygons but no code reads
 them (the EXE has no such string); traffic cars have others (`bott`, `W`).
 
-**Effect points** (12 bytes: name 8 bytes, *vertex* index): `smok` (engine smoke, read at `0x66f2f`), `fl0`/`fl1`,
+**Effect points** (12 bytes: name 8 bytes, *vertex* index): `smok` (where the smoke after a crash rises, not engine
+smoke while driving: looked up at `0x65f8b`, read at `0x66f2f`; docs/EXE.md "Crash mode"), `fl0`/`fl1`,
 `fr0`/`fr1`, `rl0`/`rl1`, `rr0`/`rr1` (any case) = the two bottom corners of each tyre quad, the contact
 line (looked up at `0x65ffa`, probably the skid marks). The Viper has one garbage entry (`80 02`).
 
