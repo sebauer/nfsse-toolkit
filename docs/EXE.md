@@ -776,7 +776,7 @@ The car's 3D model comes from `SIMDATA/CARFAMS/<car>.CFM` (format: FORMATS.md "C
 | `0x65a91` ... `0x65b55` | load the CFM's palettes: `!PAL` (8-bit ones reduced to 6 bit), `!xxx` kept at car `+0x526` |
 | `0x65160` | model box from the shape vertices (count ORIP `+0x14`): (max − min) << 9 into `+0x64a` (z, length), `+0x64e` (x, width), `+0x652` (y, height); the sign hit test `0x1ee80` uses it |
 | `0x65e30` ... `0x65f1d` | if the car's detail `[0x4dce4 + 4 × car +0x516]` ≥ 200: texture entries of the slots `frntires` / `rertires` (`+0x5fe` / `+0x606`) and of `tire1` ... `tire4` (`+0x5ee` ... `+0x5fa`, table data `0x16f48`); both slots start with `tire4` |
-| `0x65f27` ... `0x6605c` | player only: morphs `left_turn` / `right_turn` (`+0x60e` / `+0x612`), effect point `smok` (`+0x616`), labels `lt_frnt` ... (`+0x61a`..), effect points `fl0` ... `rr1` (`+0x62a`..) |
+| `0x65f27` ... `0x6605c` | player only: morphs `left_turn` / `right_turn` (`+0x60e` / `+0x612`), effect point `smok` (`+0x616`, looked up at `0x65f8b`; a model without it hangs in the endless loop `0x65f9d`; used for the crash smoke, see "Crash mode"), labels `lt_frnt` ... (`+0x61a`..), effect points `fl0` ... `rr1` (`+0x62a`..) |
 | `0x66148` | per frame, player only: tyre texture per axle (`+0x602` front, `+0x60a` rear): 0 = `tire1` below 0.1 m/s (abs `+0x68`) or with axle flag bit 0 (`+0x425` / `+0x426`), 3 = `tire4` above 30 m/s or with flag bit 1, else 1 / 2 alternating (every frame from 10 m/s, every second frame below; toggles `[0x16fe0]`, `[0x16fe4]`); front: also 0 when the car moved less than 0.1 since the last call (not for car types 1 and 10) |
 | `0x6634c` | per frame, player only: front wheel morphs, amount −(`+0x18` >> 5); `0x662e0` = bearing of the car seen from the camera ([`0x63df4`] `+0x10`/`+0x18`) minus its heading `+0x351`: `left_turn` only for 0x0a0000 ... 0x760000, `right_turn` only for −0x760000 ... −0x0a0000, i.e. the wheel on the camera's side, none within 10/256 circle (14°) of straight behind or ahead. Both morphs are the wheel turned left (a turn about the tyre quad's centre, 23 ... 37° by car and side) |
 | `0x66d08` | draw a car (only caller `0x6840a`, edx = 0): camera-space position (car − camera) >> 9 → `+0x391/+0x395/+0x399` (1/128 m, `0x67f1c`); not drawn if depth `+0x399` < 0x20 or > 0x5a00 (0.25 / 180 m) or 2 × depth < \|x\|; `+0x78e` = low-poly when depth > 0x1900 (50 m), never for car slot `+0x516` = 2 (police; with edx ≠ 0: 20 m, not drawn beyond 66 m). Matrix: pitch `+0xc` + shake (`0x3e900`) + lean `+0x369`; roll `+0x14` + shake + `+0x365` − `+0x365`/4 (¾ lean); heading `+0x351`; or the crash matrix `+0x24` while `+0x20` ≠ 0. The whole model, wheels included |
@@ -1212,6 +1212,21 @@ kick exact, body within millimetres for 10–15 ticks, then the runs diverge (ch
   (`0x1da5d`) clear it; the camera side is in "Camera", "Crash camera" (mode 13, not "mode 60"). Ported.
 - **Not ported:** the traffic check `0x1d7fd`, car-to-car contact in mode 4, other cars than the player in mode 4. `crash_sound` / `crash_impact` are set by the port; the sound code plays them
   separately (see Car sound).
+- **Crash smoke** (not ported; static reading 2026-12-12, CD EXE 7d21, not seen in the game or traced) [s]: the CFM effect
+  point `smok` is used, but only for smoke after a crash, not as engine smoke while driving. One shared particle
+  system of 100 puffs at *data* `0x664d0` (positions 12 bytes each at `+0`, age 16.16 at `+0x4b0` (−1 = free), sideways
+  drift `+0x7d0`, ring index `+0x960`, emission accumulator `+0x964` / threshold `+0x968`, random). In mode 4
+  (`0x1d70e`): once the crashed body's |v.x| + |v.y| + |v.z| (`+0xc0` `+0x30..+0x38`) drops below 8 m/s (`0x80000`), car
+  `+0x175` bit 1 is set and `0x64804` emits at the body position (`+0xc0` `+0x24`, jittered) with rate `0x5555`, then on
+  every later crash tick with `0x888`; `0x64978` (rate `0x888`) ages the puffs, lets them rise and drift. Crash start
+  (`0x1cb6e`, with `+0x512` = 4) and drive on (`0x1cfa2`) clear the bit and the system (`0x64588`), as does the reset
+  (`0x1da62`). Drawn in the car draw `0x66d08` after the body (`0x66ef6` ... `0x66fab`): only for the view car (`[0x4dd58]`),
+  not with `[0x7d13a]` (network), only while `+0x175` bit 1 is set; `0x591a4` and the `smok` vertex (index `+0x616`, ORIP
+  `+0x52e` vertex table `+0x7c`: x at `0x66f2f`, y at `0x66f61`) give a screen offset (0 with the low-poly model,
+  `+0x78e`), then `0x64a74` projects the 100 puffs, sorts them by depth and draws each live one with `0x96f70` (sprite
+  `[0x16db0]`, size growing with the age, divided by the depth). Not resolved: what exactly `0x591a4` returns (so
+  whether the offset puts the puffs on the bonnet or only shifts them), where `[0x16db0]` is loaded, whether a crashed
+  opponent ever smokes (its own crash mode is `0x7d9e4`, which was not read for this).
 
 ## Car sound (research, nothing patched)
 
