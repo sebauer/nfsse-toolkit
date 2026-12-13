@@ -1212,7 +1212,7 @@ kick exact, body within millimetres for 10–15 ticks, then the runs diverge (ch
   (`0x1da5d`) clear it; the camera side is in "Camera", "Crash camera" (mode 13, not "mode 60"). Ported.
 - **Not ported:** the traffic check `0x1d7fd`, car-to-car contact in mode 4, other cars than the player in mode 4. `crash_sound` / `crash_impact` are set by the port; the sound code plays them
   separately (see Car sound).
-- **Crash smoke** (not ported; static reading 2026-12-12, CD EXE 7d21, not seen in the game or traced) [s]: the CFM effect
+- **Crash smoke** (ported in nfsse-reloaded `particles.gd`, for every car; static reading 2026-12-12, CD EXE 7d21, not traced) [s]: the CFM effect
   point `smok` is used, but only for smoke after a crash, not as engine smoke while driving. One shared particle
   system of 100 puffs at *data* `0x664d0` (positions 12 bytes each at `+0`, age 16.16 at `+0x4b0` (−1 = free), sideways
   drift `+0x7d0`, ring index `+0x960`, emission accumulator `+0x964` / threshold `+0x968`, random). In mode 4
@@ -1227,6 +1227,14 @@ kick exact, body within millimetres for 10–15 ticks, then the runs diverge (ch
   `[0x16db0]`, size growing with the age, divided by the depth). Not resolved: what exactly `0x591a4` returns (so
   whether the offset puts the puffs on the bonnet or only shifts them), where `[0x16db0]` is loaded, whether a crashed
   opponent ever smokes (its own crash mode is `0x7d9e4`, which was not read for this).
+  **Why only a car on its roof or side smokes** (the author's memory of the game, explained by the code; disassembly
+  `0x1d708` ... `0x1d7cb`, `0x1dd85` ... `0x1ddbd`, `0x1cfa2`, `0x1da62`): the start test has no attitude check, only
+  `[0x4da30]` > car index `+0x47d` ≥ 0 (a human player), `+0x4f2` ≠ 0 and the speed sum < `0x80000`. The attitude
+  decides the end: once the body is slow (`0x1dc3d`, every axis < 1.5) and its up axis is within `0xf70a` of the road's
+  normal with the car facing along the road (−m2 · forward > `0xb333`), `0x1ceb4` lets it drive on, and the drive on
+  (`0x1cfa2`) clears the bit and all 100 puffs at once (`0x64588`). On its roof or side (or upright but facing the wrong
+  way) it never drives on, so the smoke keeps rising until the timer `+0x80` resets the car (`0x1da62` clears it too).
+  A car that lands on its wheels may show a few puffs between the 8 m/s mark and the drive on.
 
 ## Car sound (research, nothing patched)
 
