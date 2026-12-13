@@ -1,0 +1,18 @@
+# Text files always with LF line endings, whatever the platform's git settings (CRLF breaks .sh scripts and
+# byte comparisons). Files not listed here are left as they are.
+*.gd        text eol=lf
+*.gdshader  text eol=lf
+*.uid       text eol=lf
+*.tscn      text eol=lf
+*.tres      text eol=lf
+*.godot     text eol=lf
+*.import    text eol=lf
+*.md        text eol=lf
+*.txt       text eol=lf
+*.sh        text eol=lf
+*.py        text eol=lf
+*.json      text eol=lf
+*.yml       text eol=lf
+*.cfg       text eol=lf
+.gitignore  text eol=lf
+.gitattributes text eol=lf
