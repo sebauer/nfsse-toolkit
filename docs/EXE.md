@@ -1279,7 +1279,9 @@ the effects volume `[0x4da67 + 75 × player]` / 127; 0 skips the whole pass.
 | 42 / 43 | collision | 4 / 12 | front / rear tyre squeal, priority 50 |
 | 62 | collision | 11 | roadside loop (61 on track 7: bank COLLSWMT, pitch 0) |
 | 80 | collision | 15 | track 5 (TR6) tunnel: one-shot on voice 15, chance 2185/65536 per tick (`0x53471`), volume and pan random 0..126 |
-| 39, 45..58, 63 | collision | | opponents and traffic (`0x52b10`, `0x800a0`), not read |
+| 39, 45..58 | collision | | opponents and traffic (`0x52b10`, `0x800a0`), not read |
+| 63 | collision | 4 | traffic horn, loop; pitch by the `.PDN` horn kind (`0x80974`, see "Horn") |
+| 65 | opponent | 4 | horn of the racers, always placed at car 1, pitch 64 (`0x80974`) |
 
 Channel 4 is shared: a crash takes it from the squeal (80 ≥ 50), the shift sound does not get it while the front
 tyres squeal (30 < 50), and the squeal waits until a one-shot there has ended (`0x52fcb`).
@@ -1753,15 +1755,51 @@ segments, i.e. gap < 0.3 s at 6 m per segment. Also when it passes a human who h
 (`[0x17778]` = 0): one honk at a time in the whole race, length 5 + random(15) ticks (`[0xdf48]`, `[0xdf4c]`),
 played by `0x80974` from the sound pass (`0x51f6d`, per tick: assumed) with distance volume and Doppler (`0x7ff88`).
 While blocked the check repeats every 4 ticks, so it is a series of short honks with gaps of 0–4 ticks.
-Oncoming traffic near a human honks at random (`0x7acbd`, 35/256 per check, horn kind `.PDN` `+0x1c8`). The
-player's own horn (`+0x4ba`) has no effect on the AI unless the cheat EXPLODE (`[0x174a4]`, cheat names
+
+*Traffic honk* (`0x7aca9`..`0x7ad0f`, in the planner, so every 4 ticks per car; read 2026-12-14, not emulated): a car
+that is not a racer or police (`+0x174` & `0x404` = 0, `+0x174` bit 3 clear), drives oncoming (`+0x175` bit 4), is in
+the inner window of a human (`0x77cfc`, see "Far from the player"), moves (`+0x15c` ≠ 0), while the radar detector
+level `[0xa814]` is 0 (no police car near) and the follow value of its own lane from `0x78c88` / `0x78a80`
+(`[esp+0x48]`, starts as the target speed `+0x160`, which is negative for oncoming cars) is above −3 m/s (assumed:
+something is in its lane in front of it), honks with chance 35/256 (8-bit random < 0x23). It calls
+`0x80a60(car number +0x516, horn kind +0x469)`; `+0x469` is the `.PDN` dword `+0x1c8` (copied by `0x1e9cc` at
+`0x1eab5`).
+
+*Horn player.* `0x80a60` (nothing while a honk runs): a car number below the racer count `[0x4da2c]` (racers and
+humans) is replaced by car 1 with kind 1, so a racer's honk always sounds at car 1; the racer calls (`0x79db1`,
+`0x79dff`) pass kind 0 anyway. The length is 5 + random(15) calls (`[0xdf48]` = 5, `[0xdf4c]` = 15). `0x80974`
+counts it down once per call and plays on **voice 4**:
+- slot = table at *code* `0x7fa80` by car number (copied to the stack by `0x80ab0`, 10 entries): cars 0 and 1 →
+  **65**, cars 2–9 → **63**. Slot 65 is the horn of the opponent bank (`O…mb.bnk` / `traffcO.bnk`, 0.32 s loop),
+  slot 63 the short horn of the collision bank (`COLLSWWT` etc., 0.18 s loop, range 12). Traffic is car 3 and up
+  (see "Car slots"), so **every traffic honk is collision-bank slot 63**; the kind does not pick a sample.
+- pitch = table at *code* `0x7faa8` by kind (`0x80ad4`, 10 entries) × Doppler / 256, at most 127 (`0x52ecc`):
+
+  | kind | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | pitch | 64 | 64 | 100 | 90 | 80 | 70 | 60 | 50 | 45 | 40 |
+  | cents at range 12 | 0 | 0 | +675 | +488 | +300 | +113 | −75 | −263 | −356 | −450 |
+
+  Kinds per traffic model (`.PDN` `+0x1c8`): CRX 2; BMW, JETTA 3; SUNBIRD, WAGON 4; PICKUP, PROBE 5; AXXESS, JEEP,
+  LEMANS 6; RODEO, VANDURA 8; COPMUST 0 (the police never takes this path). The racers' `.PDN` hold 5, unused.
+- Doppler `0x7ff88`: d = octagon distance (x, z) from the camera, Δ = d − d of the last call (car `+0x3a1`); factor
+  = 256 × 27.8 m / (27.8 m + Δ) (`0x1bcccc00 / (Δ + 0x1bcccc)`), so approaching raises the pitch. It is 0 when the
+  view changed since the last call (`+0x3ad` ≠ `[0x49ecc]`) or |Δ| ≥ 9.375 m; then nothing is played in that call
+  (the length still counts down).
+- volume = 127 × (32 m − distance) / 32 m from the camera geometry `0x7fb58` (0 from 32 m on), then through the
+  curve at data `0xdf50` (`0x53084`); pan from the same call (`0x52ac8`).
+- Voice 4 is shared with the front tyre squeal, crashes and the shift sound (see "Car sound"): `0x52ecc` takes it
+  over from slots > 37 (squeal) at once, but waits while a one-shot ≤ 37 (shift 32, crashes 33–37) still plays.
+  When the length has run out `0x80974` stops voice 4 if it holds slot 63–65 (`0x80a31`).
+
+The player's own horn (`+0x4ba`) has no effect on the AI unless the cheat EXPLODE (`[0x174a4]`, cheat names
 `0xc48c`, bytes − 0x63) is on: then every AI car within 10 segments is thrown into crash mode with a 25/25/25 spin
 (`0x7ac03`, `0x78370`).
 
 **Target speed** of a racer (`0x786d4` → `0x7e64c`, every 4 ticks):
 `top[chunk] × (0.8 + 0.203 × (K − dθ)/K × rec+0x59) × rb(gap) × topf × rec+0x55 × startboost`, then the
 follow cap above and a second start boost (×(1 + 0.123 × (65 − progress)) for progress < 65, `0x7ae59`):
-- `top` = byte 0 of the TRI AI record of the 4-node chunk (FORMATS.md "TRI": top / legal / safe speed, m/s; table
+- `top` = byte 0 of the TRI AI record of the 4-node chunk (FORMATS.md "TRI": byte 0 top, 1 speed limit, 2 traffic speed, m/s; table
   `[0x174a0]` = file `+0x15b0c`), scaled once at load by 1.00–1.04 per track and stage from node 30 on (`0x4f27f`,
   tables `0xd12c`/`0xd1d4`). `0x4f2d0` can dump the table as `TrackSlices.spt` (developer tool).
 - dθ = |orientation(node) − orientation(node − 1)|, K = `.PDN` `+0x14` (car `+0x168`; Viper 18 units, Diablo 15,
@@ -1846,11 +1884,58 @@ re-pick the offset at a segment change (`0x7dd63`: random(0..255) × value >> 16
 
 **Shared with traffic, and contact (pointers only).** Traffic and the police are mode-3 cars of the same planner
 and controller (flags: `+0x174` bit 2 racer, bit 3 police chase, `0x404` racer or police, `+0x175` bit 4 oncoming,
-`+0x176` bit 1 forced stop); they use the global values of struct `0x7d2bc` instead of a driver record, the legal
-and safe speed bytes of the TRI records and the player's speed (`0x788f1`), keep their lane when alone in it
+`+0x176` bit 1 forced stop); they use the global values of struct `0x7d2bc` instead of a driver record and the
+TRI AI speed records (below), keep their lane when alone in it
 (`0x7a6af`), and park as mode 6 when they leave the traffic window (`0x7cee2`, see "Car slots"). Police: `0x79500`
 (spawn at TRI `+0x1a` spots), `0x79728`, `0x781ac` (end of chase). Car-to-car: `0x1c878` per tick → `0x1c6a4`,
 `0x1e314`, `0x2afb8`; what a contact does to an AI car is in "Car-to-car collisions".
+
+**Traffic and police speeds** (`0x786d4`, every 4 ticks for every car that is not a human; read 2026-12-14, not
+emulated, not compared with the game). Records = the TRI AI speed records `[0x174a0]` of the chunk node / 4, bytes
+in whole m/s (compared as `byte << 16` with speeds in 16.16 m/s). k = a per-car factor drawn at every placement
+(`0x7cd18`, `0x7ce2c`: random one of struct `+0x38..+0x44` = 1.0, 0.9, 0.7, 0.8, stored in body `+0x90`; 0 for
+racers, `0x1ea0a`). `0x7e548(car, v)`: v > 0 → max(v × k, v − 13.4 m/s, 8.9 m/s); v ≤ 0 → v × k.
+- *Same direction* (`0x788f1`): target = `0x7e548`((struct `+0x48` = 150 m/s + speed of the leading human) / 2),
+  then capped by `0x7e548`(**byte 2**) (`0x789c3`). The first term is always above the second (it is at least 61.6
+  m/s), so the cruise speed is in effect **max(byte 2 × k, byte 2 − 13.4, 8.9) m/s**. Last cap `0x7e64c` (non-racers,
+  `0x7e66b`): **byte 0** × a factor by the *player's* car type (car 0 `+0x48a`, table data `0x174b0`: 0.92, 1.0,
+  0.93, 0.93, 1.0, 0.95, 0.9, 0.9), 0 while the player crashes (car 0 `+0x4f2` ≠ 0, literal reading: traffic and
+  police then brake to a stop). The speed controller (above) reaches it at the car's own `.PDN` acceleration
+  table, which is 0 from the model's top speed on.
+- *Oncoming* (`0x788b5`): target = −k × a speed by the speed of the car named by the first word of traffic window record
+  `0x7d29c + 12 × +0x158` (`0x78660`; assumed: the human whose window placed it): below 13.8 m/s 19.4; below 27.8 13.9; below 41.7 11.1; below 55.5 6.9;
+  below 69.4 4.2; else 2.8 m/s. The TRI bytes are not used; the faster the human, the slower the oncoming cars.
+- *Police*: with `+0x174` bit 3 and `+0x175` bit 2 (in front of the player) it matches the player's speed `+0x70`
+  when 4 or more nodes ahead, or between −2 and +3 nodes while the chase timer `[0x7d4b8]` < 900, if the player is
+  faster than byte 2 (`0x7894d`). The racer / police floor: leading human's speed + struct `+0x18` (20 m/s)
+  (`0x7892a`).
+- *Speeding* (`0x79ab9`, police `0x79728`): the police car within 5 nodes of the player and no chase yet
+  (`[0x174a8]` = 0): if the player's speed `+0x15c` > **byte 1** of the player's chunk, the chase starts
+  (`[0x174a8]` = 1, `[0x7d4b8]` = 0). So byte 1 is the speed limit; traffic does not read it.
+- Other readers of byte 0: the racer target `0x7e6ca` (above, "Target speed"), the load-time scaling `0x4f27f`, and
+  `0x7d3f5` in the speed controller (keeps a per-car maximum at data `0x6ec44 + 0x1d2 × car` when the speed is
+  within byte 0; meaning not traced).
+
+**Traffic body.** `0x512e8` (car creation, after `0x1e9cc`): `0x2c920` sets body mass `+0x60` = `.PDN` `+0x10` and
+inertia `+0x64` = `.PDN` `+0x0c` (with inverses) and the half extents `+0x74..+0x7c` = `.PDN` `+0x00..+0x08`;
+`0x2c2d8` gives the bounding radius `+0x70`. If any half extent is 0 (all traffic models and COPMUST), they are
+replaced by half the model dimensions at car `+0x64e` (x), `+0x652` (y), `+0x64a` (z) (writer not traced; assumed
+from the model), car `+0x78` / `+0x7c` = length / width, `+0x84` = half width and **`+0xbc` = half height**
+(`0x51359`). The racers' `.PDN` boxes are complete, so they keep them (car `+0x78` = 2 × half z, `+0x7c` = 2 × half
+x) and `+0xbc` is not written here. Values of the traffic `.PDN` (16.16; half extents 0 in all of them):
+
+| Model | mass | inertia |
+|---|---|---|
+| CRX | 0.5 | 1.5661 |
+| WAGON | 0.8 | 1.5661 |
+| AXXESS | 0.8578 | 1.5661 |
+| BMW, JEEP, JETTA | 1.0 | 1.4 |
+| SUNBIRD | 1.0 | 1.7 |
+| PICKUP | 1.0 | 1.5661 |
+| RODEO, VANDURA | 1.1272 | 1.4 |
+| PROBE | 1.2 | 1.4 |
+| LEMANS | 1.5 | 1.5661 |
+| COPMUST | 1.1 | 2.2527 |
 
 Open questions:
 - The 1.245 position factor (`0x7be0a`) is read, not seen in game; if real, a Viper opponent with speed field 71
@@ -1980,7 +2065,7 @@ recovery crashes it after a side hit (depends on the impulse size, assumed but n
 `+0xbc` and the AI matrix at `+0x24` match what Reloaded draws; the effect of the self/duplicate pairs at the lap end.
 
 Open questions:
-- Who writes car `+0xbc` (body centre height) and what the `.PDN` masses and inertias of the traffic cars are.
+- Who writes car `+0xbc` (body centre height) for the racers (traffic: `0x51359`, see "Traffic body").
 - Meaning of the event codes (`0x5c6d4`, data `0xa5dc`) and of `[0x16b74]` (assumed: replay recording).
 - Where parked mode-6 cars stand (they can be a partner); whether mode-0 cars exist during a race.
 - The rewind branch of the separation for a head-on hit above 20 m/s: positions may jump back by up to 32 rewinds

@@ -478,7 +478,7 @@ table. "EXE" = the use was read in the code, "data" = checked against the 17 fil
 | `0x28` | u32 fence texture id of the circuits: the loader puts `ga00`/`ga10`/`ga20` on the terrain ids `h // 3 × 3` + 0/1/2 (EXE.md "Fences"); open roads: not read | EXE |
 | `0x2c` | 600 × u32 chunk offsets (0, 0x120, ...) | data |
 | `0x98c` | 2400 × 36-byte road nodes ("virtual road"); 4 × chunk count are used, the rest is zero or leftover data | EXE |
-| `0x15b0c` | 600 × 3 bytes, "AI speed records ?" (below) | data (layout only) |
+| `0x15b0c` | 600 × 3 bytes, AI speed records per chunk (below) | EXE |
 
 The game keeps the node table unchanged as its segment table `[0x57430]`; a car's segment (car `+0x48`) is a
 node index. Node record:
@@ -505,14 +505,23 @@ slope match the direction to the next node within 0.065 rad at the worst node (A
 12.48 km; most tracks 0.001); the bank of the side vector equals the slant within 0.04 rad on the circuits, on
 the open roads the two can differ (up to 0.18 rad in AL3, and small tilts where the slant is 0).
 
-**AI speed records ?** 600 records of 3 × u8 between the node table and the props (`0x15b0c`..`0x16214`). Earlier
-notes call them `top / legal / safe speed`; order, meaning and units are **not verified** (no EXE reading yet). The
-indexing by chunk (record i = chunk i, nodes 4i ... 4i + 3) is only inferred from the data: in 15 of the 17 files every
+**AI speed records.** 600 records of 3 × u8 between the node table and the props (`0x15b0c`..`0x16214`). The game
+reads them in place (`[0x174a0]`) as record node / 4 (one per chunk) in whole **m/s** (EXE.md "Traffic and police
+speeds", read 2026-12-14, not emulated):
+
+| Byte | Meaning | Read at |
+|---|---|---|
+| 0 | top speed of the racers (× driver, curve, rubber band factors); also a last cap for traffic and police (× 0.9–1.0 by the player's car) | `0x7e6ca`, `0x7e66b`; scaled at load `0x4f27f` |
+| 1 | speed limit: the police starts a chase when the player is faster within 5 nodes of it | `0x79ad6` |
+| 2 | traffic cruise speed: same-direction traffic drives max(byte 2 × k, byte 2 − 13.4, 8.9) m/s, k = 1.0 / 0.9 / 0.8 / 0.7 per car; oncoming traffic does not use the records | `0x789dc`, police `0x7899f` |
+
+On the open roads byte 1 is 27 (AL, CL) or 33 (CY) almost everywhere (60 / 74 mph); byte 2 varies per chunk (5 ... 44).
+The indexing by chunk (record i = chunk i, nodes 4i ... 4i + 3) is also seen in the data: in 15 of the 17 files every
 record past the chunk count is (20, 18, 16) and no used record has that value; CY2 has one other record past its
 440 chunks (479: 3, 2, 32), TR4 holds 224 other records at 256 ... 479 (42 ... 11, 9, 5: probably leftover data)
 and the default from 480 on. Value ranges of the used records: byte 0 11 ... 103, byte 1 2 ... 33, byte 2 5 ... 44;
 on the circuits bytes 1 and 2 are constant per track (9 / 5, TR6 16 / 18, TR7 18 / 16). `tri.py` exports them raw
-as `ai_speed_0`, `ai_speed_1`, `ai_speed_2` (one entry per used chunk, uninterpreted).
+as `ai_speed_0`, `ai_speed_1`, `ai_speed_2` (one entry per used chunk, raw values in m/s).
 
 **Props** (roadside objects), behind the node table and the 600 3-byte records above, at
 `0x16214`: u32 description count, u32 prop count, `SJBO`, u32 `0x428c`, u32 0, then the descriptions and the
