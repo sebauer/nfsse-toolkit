@@ -512,10 +512,11 @@ speeds", read 2026-12-14, not emulated):
 | Byte | Meaning | Read at |
 |---|---|---|
 | 0 | top speed of the racers (× driver, curve, rubber band factors); also a last cap for traffic and police (× 0.9–1.0 by the player's car) | `0x7e6ca`, `0x7e66b`; scaled at load `0x4f27f` |
-| 1 | speed limit: the police starts a chase when the player is faster within 5 nodes of it | `0x79ad6` |
+| 1 | police threshold (about the posted limit + 10 mph): the police starts a chase when the player is faster within 5 nodes of it | `0x79ad6` |
 | 2 | traffic cruise speed: same-direction traffic drives max(byte 2 × k, byte 2 − 13.4, 8.9) m/s, k = 1.0 / 0.9 / 0.8 / 0.7 per car; oncoming traffic does not use the records | `0x789dc`, police `0x7899f` |
 
-On the open roads byte 1 is 27 (AL, CL) or 33 (CY) almost everywhere (60 / 74 mph); byte 2 varies per chunk (5 ... 44).
+On the open roads byte 1 is 27 (AL, CL) or 33 (CY) almost everywhere (60 / 74 mph; the speed-limit signs say
+50 / 65 mph, in the German version 80 / 100 km/h; that the 10 mph are a tolerance is inferred); byte 2 varies per chunk (5 ... 44).
 The indexing by chunk (record i = chunk i, nodes 4i ... 4i + 3) is also seen in the data: in 15 of the 17 files every
 record past the chunk count is (20, 18, 16) and no used record has that value; CY2 has one other record past its
 440 chunks (479: 3, 2, 32), TR4 holds 224 other records at 256 ... 479 (42 ... 11, 9, 5: probably leftover data)

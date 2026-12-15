@@ -1799,7 +1799,7 @@ The player's own horn (`+0x4ba`) has no effect on the AI unless the cheat EXPLOD
 **Target speed** of a racer (`0x786d4` → `0x7e64c`, every 4 ticks):
 `top[chunk] × (0.8 + 0.203 × (K − dθ)/K × rec+0x59) × rb(gap) × topf × rec+0x55 × startboost`, then the
 follow cap above and a second start boost (×(1 + 0.123 × (65 − progress)) for progress < 65, `0x7ae59`):
-- `top` = byte 0 of the TRI AI record of the 4-node chunk (FORMATS.md "TRI": byte 0 top, 1 speed limit, 2 traffic speed, m/s; table
+- `top` = byte 0 of the TRI AI record of the 4-node chunk (FORMATS.md "TRI": byte 0 top, 1 police threshold, 2 traffic speed, m/s; table
   `[0x174a0]` = file `+0x15b0c`), scaled once at load by 1.00–1.04 per track and stage from node 30 on (`0x4f27f`,
   tables `0xd12c`/`0xd1d4`). `0x4f2d0` can dump the table as `TrackSlices.spt` (developer tool).
 - dθ = |orientation(node) − orientation(node − 1)|, K = `.PDN` `+0x14` (car `+0x168`; Viper 18 units, Diablo 15,
@@ -1911,7 +1911,8 @@ racers, `0x1ea0a`). `0x7e548(car, v)`: v > 0 → max(v × k, v − 13.4 m/s, 8.9
   (`0x7892a`).
 - *Speeding* (`0x79ab9`, police `0x79728`): the police car within 5 nodes of the player and no chase yet
   (`[0x174a8]` = 0): if the player's speed `+0x15c` > **byte 1** of the player's chunk, the chase starts
-  (`[0x174a8]` = 1, `[0x7d4b8]` = 0). So byte 1 is the speed limit; traffic does not read it.
+  (`[0x174a8]` = 1, `[0x7d4b8]` = 0). So byte 1 is the police's threshold, about 10 mph above the signs
+  (FORMATS.md "TRI"); traffic does not read it.
 - Other readers of byte 0: the racer target `0x7e6ca` (above, "Target speed"), the load-time scaling `0x4f27f`, and
   `0x7d3f5` in the speed controller (keeps a per-car maximum at data `0x6ec44 + 0x1d2 × car` when the speed is
   within byte 0; meaning not traced).
