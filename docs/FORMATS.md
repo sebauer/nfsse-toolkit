@@ -291,7 +291,42 @@ python3 nfsse/car_materials.py preview <car model dir> <map.json> <out.png> [sca
 python3 nfsse/car_materials.py check   <map.json> [<car model dir>]          # validate (and against the car)
 ```
 
-`--no-low` (any of the three): leave the low-poly model out, also when the export holds it.
+```
+python3 nfsse/car_materials.py fine    <car model dir> <map.json> <out.json> [scale]   # finer class maps (below)
+```
+
+`--no-low` (any of the commands): leave the low-poly model out, also when the export holds it.
+
+Fine class maps (`fine`, 2026-12-18; NFSSE Reloaded: `materials/fine/<CAR>.json`): one class per texel of the picture
+gives material borders in texel stair-steps. A fine map holds, per texture entry of more than one class, the class
+ids at `scale` (default 4) × the picture's size with smooth borders:
+
+```
+{
+ "format": "nfsse-car-materials-fine/1",
+ "car": "DVIPER",
+ "scale": 4,
+ "textures": {
+  "rsid": {
+   "size": [904, 300],                  the fine map's width, height (= scale × the picture's)
+   "src": "9e1c...",                    MD5 (hex) of the map's normal raster of this entry (rasterize: class ids,
+                                        uint8, row major): the fine map belongs to exactly that raster
+   "png": "iVBORw0..."                  base64 of an 8-bit greyscale PNG, one class id (0 ... 5) per texel
+  }, ...
+ }
+}
+```
+
+How it is made (`refine`): default + grid as one mask per class, upsampled bilinearly (texel centres as a GPU samples)
+and smoothed by a gaussian of `SMOOTH_SIGMA` (0.35 texels); with the car's picture as a guide each class's score gets
+`COLOUR_PULL` (0.5) × exp(-d² / 2 `COLOUR_SCALE`²) (0.15), d = the distance of the bilinear picture colour to the
+class's local mean colour (gaussian `MEAN_SIGMA` 1.5 texels), so a border follows the visible colour edge where the
+classes differ in colour; the class of the highest score wins. The regions are rasterised at the fine resolution on
+top (exact vector edges). Last, every texel of the normal raster keeps its class: where its class is missing from its
+scale × scale block, the block's middle takes it (thin lines and single texels survive; the class shares per texture
+stay within about 0.5 % of the normal raster's). A map edited after its fine map was made no longer matches "src":
+the renderer then uses the normal raster for that texture until `fine` is run again. No pixels of the game: class
+ids only.
 
 `<car model dir>` = a `cfm.py export` folder (`<dir>/<CAR>.json` + PNGs). The heuristic (`classify`): tail-light
 texels (index 254 mask) and saturated red / orange / yellow away from the paint hue = light; near black (value

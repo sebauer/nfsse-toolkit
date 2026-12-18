@@ -10,13 +10,15 @@ the game, so they can live in a repository (NFSSE Reloaded: materials/<CAR>.json
   python3 car_materials.py preview <car model dir> <map.json> <out.png> [scale]
                                                                      the textures with the classes tinted in
   python3 car_materials.py check   <map.json> [<car model dir>]       validate (letters, sizes, regions)
+  python3 car_materials.py fine    <car model dir> <map.json> <out.json> [scale]
+                                                                     the finer class maps (default 4 x the textures)
   --no-low (any command): leave the low-poly model out, also when the export holds it
 
 <car model dir> = the export of cfm.py (<dir>/<CAR>.json + the texture PNGs), e.g. nfsse-reloaded/cars/model/F512TR.
 The heuristic (classify()) is a proposal only: correct it by hand in the JSON (edit the grid letters, or better
 add 'regions' rectangles/polygons in UV coordinates, which are applied on top of the grid).
 """
-import json, os, sys
+import base64, hashlib, io, json, os, sys
 import numpy as np
 from PIL import Image
 
@@ -210,6 +212,127 @@ def _in_poly(U, V, poly):
     return inside
 
 
+# Finer class maps (refine): smoothing of the upsampled class masks (gaussian sigma in texels), the pull of the
+# texture's colour towards the class whose local mean colour it matches (weight; colour distance scale in 0 ... 1 RGB;
+# the local means over a gaussian of MEAN_SIGMA texels)
+FINE_SCALE = 4
+FINE_FORMAT = 'nfsse-car-materials-fine/1'
+SMOOTH_SIGMA = 0.35
+COLOUR_PULL = 0.5
+COLOUR_SCALE = 0.15
+MEAN_SIGMA = 1.5
+
+
+def ids_of(letters):
+    """Class ids (uint8, the order of CLASSES) of a letter array."""
+    lut = np.zeros(128, np.uint8)
+    for i, c in enumerate(LETTERS): lut[ord(c)] = i
+    return lut[np.vectorize(ord)(letters)]
+
+
+def _blur(a, sigma):
+    """Separable gaussian blur of a 2D (or H x W x C) array, edges clamped."""
+    if sigma <= 0: return a
+    r = max(1, int(np.ceil(3 * sigma)))
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2); k /= k.sum()
+    for ax in (0, 1):
+        pad = [(0, 0)] * a.ndim; pad[ax] = (r, r)
+        p = np.pad(a, pad, mode='edge')
+        out = np.zeros_like(a, dtype=np.float32)
+        for i, kv in enumerate(k):
+            sl = [slice(None)] * a.ndim; sl[ax] = slice(i, i + a.shape[ax])
+            out += kv * p[tuple(sl)]
+        a = out
+    return a
+
+
+def _up(a, scale):
+    """Bilinear upsampling by `scale` (2D or H x W x C), sample centres as a GPU samples (texel centres at +0.5),
+    edges clamped: what a bilinear texture lookup shows at the finer texels' centres."""
+    h, w = a.shape[:2]
+    y = (np.arange(h * scale) + 0.5) / scale - 0.5; x = (np.arange(w * scale) + 0.5) / scale - 0.5
+    y0 = np.clip(np.floor(y).astype(int), 0, h - 1); x0 = np.clip(np.floor(x).astype(int), 0, w - 1)
+    y1 = np.clip(y0 + 1, 0, h - 1); x1 = np.clip(x0 + 1, 0, w - 1)
+    fy = np.clip(y - np.floor(y), 0, 1); fx = np.clip(x - np.floor(x), 0, 1)
+    if a.ndim == 3: fy = fy[:, None, None]; fx = fx[None, :, None]
+    else: fy = fy[:, None]; fx = fx[None, :]
+    top = a[y0][:, x0] * (1 - fx) + a[y0][:, x1] * fx
+    bot = a[y1][:, x0] * (1 - fx) + a[y1][:, x1] * fx
+    return (top * (1 - fy) + bot * fy).astype(np.float32)
+
+
+def refine(entry, size, rgb=None, scale=FINE_SCALE):
+    """The class ids (uint8, H*scale x W*scale) of one texture entry at `scale` times the texture's size, with smooth
+    borders instead of texel steps: default + grid as one mask per class, upsampled bilinearly and smoothed
+    (SMOOTH_SIGMA), with the texture's colour `rgb` (H x W x 3, 0 ... 1, optional) as a guide: each class's score
+    gets COLOUR_PULL × the closeness of the bilinear texture colour to the class's local mean colour, so a border
+    follows the visible colour edge where the classes differ in colour; then the class with the highest score. The
+    regions (UV vectors) are rasterised at the finer resolution on top, in order (exact edges). Last, every texel of
+    the normal raster (rasterize) keeps its class: where its class is missing from its scale x scale block, the
+    block's middle takes it (thin lines and single texels survive)."""
+    w, h = size
+    full = ids_of(rasterize(entry, size))
+    base = ids_of(rasterize({k: v for k, v in entry.items() if k != 'regions'}, size))
+    present = sorted(set(np.unique(base).tolist()))
+    H, W = h * scale, w * scale
+    if len(present) == 1:
+        out = np.full((H, W), present[0], np.uint8)
+    else:
+        score = np.zeros((len(present), H, W), np.float32)
+        tex = _up(rgb.astype(np.float32), scale) if rgb is not None else None
+        for i, c in enumerate(present):
+            m = (base == c).astype(np.float32)
+            score[i] = _blur(_up(m, scale), SMOOTH_SIGMA * scale)
+            if tex is not None:
+                wm = _blur(m, MEAN_SIGMA)
+                mean = _blur(rgb * m[:, :, None], MEAN_SIGMA) / np.maximum(wm, 1e-4)[:, :, None]
+                near = _up(wm, scale) > 0.02
+                d = np.sqrt(((tex - _up(mean, scale)) ** 2).sum(-1))
+                score[i] += COLOUR_PULL * near * np.exp(-0.5 * (d / COLOUR_SCALE) ** 2)
+        out = np.array(present, np.uint8)[score.argmax(0)]
+    u = (np.arange(W) + 0.5) / W; v = (np.arange(H) + 0.5) / H
+    U, V = np.meshgrid(u, v)
+    sw, sh = entry.get('size') or [w, h]
+    for r in entry.get('regions', []):
+        c = LETTERS.index(LETTER[r['class']])
+        k = (1.0 / sw, 1.0 / sh) if r.get('px') else (1.0, 1.0)
+        if 'rect' in r:
+            u0, v0, u1, v1 = r['rect'][0] * k[0], r['rect'][1] * k[1], r['rect'][2] * k[0], r['rect'][3] * k[1]
+            msk = (U >= min(u0, u1)) & (U <= max(u0, u1)) & (V >= min(v0, v1)) & (V <= max(v0, v1))
+        else:
+            msk = _in_poly(U, V, [[p[0] * k[0], p[1] * k[1]] for p in r['poly']])
+        out[msk] = c
+    blocks = out.reshape(h, scale, w, scale).transpose(0, 2, 1, 3).reshape(h, w, scale * scale)
+    miss = ~(blocks == full[:, :, None]).any(-1)
+    a, b = scale // 2 - (1 if scale > 1 else 0), scale // 2 + 1
+    for y, x in zip(*np.nonzero(miss)):
+        out[y * scale + a:y * scale + b, x * scale + a:x * scale + b] = full[y, x]
+    return out
+
+
+def raster_md5(entry, size):
+    """MD5 (hex) of the normal raster's class ids (rasterize, uint8, row major): what a fine map was made from."""
+    return hashlib.md5(ids_of(rasterize(entry, size)).tobytes()).hexdigest()
+
+
+def fine(d, m, scale=FINE_SCALE, low=True):
+    """The fine class maps of map `m` for the car exported to `d`: every texture entry of more than one class."""
+    car, js = load_model(d)
+    tex = body_textures(js, low)
+    out = {'format': FINE_FORMAT, 'car': car, 'scale': scale, 'textures': {}}
+    for n in sorted(m['textures']):
+        e = m['textures'][n]; f = tex.get(n)
+        if f is None: continue
+        size = list(f['size'])
+        if len(set(np.unique(ids_of(rasterize(e, size))).tolist())) < 2: continue
+        rgb = np.asarray(Image.open(os.path.join(d, f['file'])).convert('RGB'), dtype=np.float32) / 255.0
+        ids = refine(e, size, rgb, scale)
+        buf = io.BytesIO(); Image.fromarray(ids, 'L').save(buf, 'PNG', optimize=True)
+        out['textures'][n] = {'size': [size[0] * scale, size[1] * scale], 'src': raster_md5(e, size),
+                              'png': base64.b64encode(buf.getvalue()).decode('ascii')}
+    return out
+
+
 def check(m, d=None, low=True):
     """A list of problems of map `m` (empty = valid); with `d` also against the car's textures."""
     err = []
@@ -285,6 +408,11 @@ def main(a):
     elif len(a) >= 4 and a[0] == 'preview':
         with open(a[2]) as f: m = json.load(f)
         preview(a[1], m, int(a[4]) if len(a) > 4 else 4, low).save(a[3])
+    elif len(a) >= 4 and a[0] == 'fine':
+        with open(a[2]) as f: m = json.load(f)
+        fm = fine(a[1], m, int(a[4]) if len(a) > 4 else FINE_SCALE, low)
+        _write(fm, a[3])
+        print('%s: %d textures at %d x' % (fm['car'], len(fm['textures']), fm['scale']))
     elif len(a) >= 2 and a[0] == 'check':
         with open(a[1]) as f: m = json.load(f)
         err = check(m, a[2] if len(a) > 2 else None, low)
