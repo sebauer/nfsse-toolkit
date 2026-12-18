@@ -434,7 +434,7 @@ def _write(m, path):
             items = [' ' * (ind + 1) + json.dumps(x) for x in v]      # grid rows, regions: one per line
             return '[\n' + ',\n'.join(items) + '\n' + ' ' * ind + ']'
         return json.dumps(v)
-    with open(path, 'w') as f: f.write(val(m, 0) + '\n')
+    with open(path, 'w', newline='\n') as f: f.write(val(m, 0) + '\n')
 
 
 if __name__ == '__main__':
