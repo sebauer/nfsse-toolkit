@@ -31,7 +31,7 @@ shapes, famdiff).
                                    (overlap_changes); exit 1 on any other difference
   python3 track_glb.py overlaps <track.TRI> <track.FAM> [<out.json>]
                                    the meshes over the terrain of far-away road parts (CL3, AL2 / AL22), see
-                                   track_overlaps.py; as JSON for NFSSE Reloaded (tracks/<T>/<T>_overlaps.json)
+                                   track_overlaps.py; as JSON for NFSSE Reloaded (gamedata/tracks/<T>/<T>_overlaps.json)
   python3 track_glb.py shadows <SIMDATA dir> [<out.json> | --write]
                                    painted shadows (darker copies of open-road textures under roofs) of every track
                                    and FAM (001, T01, R01), see painted_shadows.py; --write updates the reviewed list
@@ -501,7 +501,7 @@ def track_meshes_split(tri_path, fam_path):
 
 
 def overlaps_export(tri_path, fam_path, out_path):
-    """the overlap entries as JSON for NFSSE Reloaded (tracks/<T>/<T>_overlaps.json, next to the glb)"""
+    """the overlap entries as JSON for NFSSE Reloaded (gamedata/tracks/<T>/<T>_overlaps.json, next to the glb)"""
     return track_overlaps.export_json(os.path.basename(tri_path).split('.')[0].upper(),
                                       track_meshes_split(tri_path, fam_path)[1], out_path)
 

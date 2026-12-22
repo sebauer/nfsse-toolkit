@@ -14,7 +14,7 @@ Axes as TrackRoad (track_road.gd): Reloaded x = -TRI x, heading = -TRI orientati
 lateral offset positive = right."""
 import json, math, os, sys
 
-ROOT = os.getcwd()                      # the project root (the folder that holds tracks/); run from there
+ROOT = os.getcwd()                      # the folder that holds tracks/ (NFSSE Reloaded: gamedata/); run from there
 ANGLE_UNIT = 2 * math.pi / 256          # game angle unit (1/256 circle)
 CAR_W, CAR_L = 1.92, 4.45               # Viper: PBS width/length (sign box from the model: 1.92 x 4.52)
 SIGN_W, SIGN_L = 1.92, 4.52

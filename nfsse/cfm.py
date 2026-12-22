@@ -10,7 +10,7 @@ scale): docs/FORMATS.md "Car models"; how the game uses them: docs/EXE.md "Car m
                                                        (a dir: every car with a CFM, or the listed cars;
                                                        --no-low: without the low-poly model and its textures)
 
-NFSSE Reloaded reads its cars/model/<CAR>/ (python3 nfsse/cfm.py export <CARFAMS> <nfsse-reloaded>/cars/model).
+NFSSE Reloaded reads its gamedata/cars/model/<CAR>/ (python3 nfsse/cfm.py export <CARFAMS> <nfsse-reloaded>/gamedata/cars/model).
 Textures are RGBA PNGs in the CFM's own '!PAL' (6-bit VGA), index 255 transparent. Index 254 (the tail
 lights, recoloured by the game) is written in the car's 'off' colour; <texture>_254.png is an L8 mask of
 those pixels (255 = index 254) so NFSSE Reloaded can switch the brake lights; <texture>_cop.png keeps the police

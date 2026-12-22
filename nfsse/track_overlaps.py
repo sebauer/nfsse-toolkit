@@ -10,7 +10,7 @@ shown. So at every point exactly one leg's terrain is drawn and none is missing 
 stand over another leg's terrain get the same rule as a whole.
 
 Used by track_glb.py (export, and the command `overlaps`, which writes the entries as JSON:
-tracks/<T>/<T>_overlaps.json in NFSSE Reloaded, track_overlaps.gd there). Standard library only.
+gamedata/tracks/<T>/<T>_overlaps.json in NFSSE Reloaded, track_overlaps.gd there). Standard library only.
 """
 import json, math
 
@@ -224,7 +224,7 @@ def overlaps(meshes, count, closed, prop_node=None):
 
 
 def export_json(track, entries, out_path):
-    """the overlaps() entries as JSON for NFSSE Reloaded (tracks/<T>/<T>_overlaps.json, next to the glb)"""
+    """the overlaps() entries as JSON for NFSSE Reloaded (gamedata/tracks/<T>/<T>_overlaps.json, next to the glb)"""
     js = {'track': track,
           'rule': 'meshes over the terrain of road parts more than %d nodes away (height difference below %g m '
                   'somewhere): show a mesh only while the camera node is nearer to its `nodes` than to each of '

@@ -9,7 +9,7 @@ Coordinates are the game's: x to the right of the start direction, y up, z forwa
 metres as 16.16 fixed point. Angles are 14-bit (0x4000 = full circle); the game shifts them left by
 10 to its 2^24 angle unit.
 
-  python3 tri.py export <track.TRI> <out.json>     virtual road as JSON (nfsse-reloaded's tracks/<T>/<T>_road.json)
+  python3 tri.py export <track.TRI> <out.json>     virtual road as JSON (nfsse-reloaded's gamedata/tracks/<T>/<T>_road.json)
   python3 tri.py info   <track.TRI>                header and value statistics
 """
 import struct,json,math,os,sys

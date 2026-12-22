@@ -52,7 +52,7 @@ art; the loader replaces it with the average of points 11 and 13.
 (index 255 transparent) plus `<CAR>.json` with all positions and points already in screen coordinates,
 the wheel frame table with its steering limits, the needle colour and width and the digital display
 positions from the EXE. `python3 nfsse/dash.py info <dir> <car>` lists the shapes and raw points.
-The output is EA artwork: keep it out of the repository (NFSSE Reloaded reads it from its `cars/dash`).
+The output is EA artwork: keep it out of the repository (NFSSE Reloaded reads it from its `gamedata/cars/dash`).
 
 ## Track texture families (`*TRACKFM/*.FAM`)
 
@@ -239,7 +239,7 @@ Police lights: car slot 2 recolours 250 ... 253 every 15 ticks (`0x66971`); the 
 for that slot only (`0x56004`). Many other cars use 250 ... 253 as plain colours (the Warrior's tyres, the
 Supra's roof, ...), so for them the loader's remap table decides (defaults not read).
 
-`python3 nfsse/cfm.py export <CARFAMS dir> <nfsse-reloaded>/cars/model [cars]` writes per car `<CAR>.json` (both models:
+`python3 nfsse/cfm.py export <CARFAMS dir> <nfsse-reloaded>/gamedata/cars/model [cars]` writes per car `<CAR>.json` (both models:
 vertices in model units, scale, box, textures, labels, effect points, morphs, wheels with their polygons,
 `roll_radius` (half the tyre quad's height), `body_gap` (how far the body side reaches beyond the tyre),
 `steer_morph` / `steer_full_deg`, submeshes by part / texture / label / render group with triangles) and the
@@ -252,7 +252,7 @@ Reloaded draws the high-poly model at every distance). EA artwork: it stays out 
 Not in the game: the game draws the car unlit, and its models are split only by texture (paint, windows, trim and
 lamps are painted into the same pictures). A material map gives every texel of every body texture of a car one
 material class, so that a renderer can light paint, glass, trim and lamps differently (NFSSE Reloaded:
-`materials/<CAR>.json`, read by `car_mesh.gd`). It holds class letters and UV shapes only, no pixels of the game,
+`data/materials/<CAR>.json`, read by `car_mesh.gd`). It holds class letters and UV shapes only, no pixels of the game,
 so it may live in a repository. JSON (UTF-8):
 
 ```
@@ -297,7 +297,7 @@ python3 nfsse/car_materials.py fine    <car model dir> <map.json> <out.json> [sc
 
 `--no-low` (any of the commands): leave the low-poly model out, also when the export holds it.
 
-Fine class maps (`fine`, 2026-12-18; NFSSE Reloaded: `materials/fine/<CAR>.json`): one class per texel of the picture
+Fine class maps (`fine`, 2026-12-18; NFSSE Reloaded: `data/materials/fine/<CAR>.json`): one class per texel of the picture
 gives material borders in texel stair-steps. A fine map holds, per texture entry of more than one class, the class
 ids at `scale` (default 4) × the picture's size with smooth borders:
 

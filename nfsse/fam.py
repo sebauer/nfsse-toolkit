@@ -5,13 +5,13 @@ A FAM is a 'wwww' container (count u32, absolute u32 offsets) of four parts; par
 families"; how the game draws the horizon: docs/EXE.md "Horizon".
 
   python3 fam.py horizon <track.FAM> <out.png>   horizon as PNG plus <out>.json with the values
-                                                 NFSSE Reloaded needs (its tracks/<T>/<T>_horizon.png)
+                                                 NFSSE Reloaded needs (its gamedata/tracks/<T>/<T>_horizon.png)
   python3 fam.py info    <track.FAM>             parts and the horizon shape
   python3 fam.py objects <track.FAM>             roadside object texture slots and sizes
   python3 fam.py anim    <track.TRI> <track.FAM> <dir>
                                                  frames of the animated props (TRI description flag bit 2) as
                                                  <dir>/<T>_anim_<slot>.png plus <T>_anim.json (NFSSE Reloaded's
-                                                 tracks/<T>/; docs/EXE.md "Animated props")
+                                                 gamedata/tracks/<T>/; docs/EXE.md "Animated props")
   python3 fam.py textures <track.FAM> <dir>      every texture of parts 0, 1, 3 as <dir>/<material>.png under the
                                                  converter's glb material name ('/' -> '_') plus <dir>/map.json; this
                                                  is how a T01 / R01 / M01 variant replaces the 001 textures of the glb;

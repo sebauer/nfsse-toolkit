@@ -1,11 +1,11 @@
 """Export the game's HUD archive for NFSSE Reloaded's game HUD (hud.gd).
 
-    python3 nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud
+    python3 nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH gamedata/cars/hud
     (German install: MASKHIG.FSH)
 
 Writes one RGBA PNG per 8-bit shape (palette index 255 transparent) and hud.json with each shape's position
 and size on the 640x480 screen (header fields x, y, w, h; see toolkit/docs/FORMATS.md "FSH shape archive").
-The archive is EA data: the output must stay out of any repository (nfsse-reloaded: the ignored cars/hud/).
+The archive is EA data: the output must stay out of any repository (nfsse-reloaded: the ignored gamedata/cars/hud/).
 Uses fsh.py (flat import: run as `python3 nfsse/maskhi.py`).
 """
 import json

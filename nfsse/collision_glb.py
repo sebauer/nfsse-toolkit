@@ -20,7 +20,7 @@ Coordinates: as the converter's glb after its node rotation: (-z, y, -x) of the 
 Output holds EA-derived geometry: keep it in an ignored folder."""
 import json, math, os, struct, sys
 
-ROOT = os.getcwd()                      # the project root (the folder that holds tracks/); run from there
+ROOT = os.getcwd()                      # the folder that holds tracks/ (NFSSE Reloaded: gamedata/); run from there
 HALF_W = 0.96
 BOX_W, BOX_L, BOX_H = 1.92, 4.52, 2.0
 ANGLE_UNIT = 2 * math.pi / 256

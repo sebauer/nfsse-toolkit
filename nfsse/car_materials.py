@@ -4,7 +4,7 @@ The game's car models are split only by texture; paint, windows, black trim and 
 pictures. A material map gives every texel of every body texture a material class, so that the renderer can light
 each one as what it shows (clear-coated paint, glass, matt plastic, chrome, rubber, lamps). Format:
 docs/FORMATS.md "Car material maps". The maps hold class letters and UV rectangles/polygons only, no pixels of
-the game, so they can live in a repository (NFSSE Reloaded: materials/<CAR>.json).
+the game, so they can live in a repository (NFSSE Reloaded: data/materials/<CAR>.json).
 
   python3 car_materials.py suggest <car model dir> <out.json>         first proposal by colour heuristics
   python3 car_materials.py preview <car model dir> <map.json> <out.png> [scale]
@@ -14,7 +14,7 @@ the game, so they can live in a repository (NFSSE Reloaded: materials/<CAR>.json
                                                                      the finer class maps (default 4 x the textures)
   --no-low (any command): leave the low-poly model out, also when the export holds it
 
-<car model dir> = the export of cfm.py (<dir>/<CAR>.json + the texture PNGs), e.g. nfsse-reloaded/cars/model/F512TR.
+<car model dir> = the export of cfm.py (<dir>/<CAR>.json + the texture PNGs), e.g. nfsse-reloaded/gamedata/cars/model/F512TR.
 The heuristic (classify()) is a proposal only: correct it by hand in the JSON (edit the grid letters, or better
 add 'regions' rectangles/polygons in UV coordinates, which are applied on top of the grid).
 """
