@@ -20,10 +20,11 @@ variant texture export (fam.unpaint) follow. Rule, from the data of all 16 track
     bridges (runs of 12 tunnel nodes on AL1 and on CY2), so it stays a reviewed list entry.
 
 Painted sides (same section of FORMATS.md): the game also paints sun and shade into the walls and verges of the open
-road (CY1 ... CY3, AL2, AL3). Which of those get their bright twin is chosen by hand in fam.SIDES_PATH
+road (CY1 ... CY3, AL1 ... AL3, CL2, CL3, TR6). Which of those get their bright twin is chosen by hand in fam.SIDES_PATH
 (painted_sides.json), apart from the rule and the list above; sides_report() (command `sides`) checks that list and
 prints further candidates. The candidate search does not find tree walls (cut-out, their bright picture shifted in u:
-listed with "shift_u", shifted_fit) nor copies with only a small dark part (k near 1: AL3 4/A000, 4/C000).
+listed with "shift_u", shifted_fit) nor copies with only a small dark part (k near 1: AL3 4/A000, 4/C000) or with a
+large shade band and few identical pixels (AL1 11/B000).
 
 Needs numpy and Pillow (fam.textures).
 """

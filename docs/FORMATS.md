@@ -121,20 +121,21 @@ twin's picture, for renderers with real light and shadow. Entries marked `keep` 
 AL3 and CL2 paint walls and ceiling dark as well, and the bright road under them did not fit (of the roof shadows only
 those under the bridges and arches of CY1, CY2, TR1, TR5 are unpainted).
 
-**Painted sides.** CY1, CY2, CY3, AL2 and AL3 also paint the sun into the open road. On the city tracks the walls on the right
-(texture slots 0 ... 4 of a chunk) use a bright picture, those on the left (slots 5 ... 9) a dark copy of it under a
+**Painted sides.** CY1, CY2, CY3, AL1, AL2, AL3, CL2, CL3 and TR6 also paint the sun into the open road. On the city
+tracks the walls on the right (texture slots 0 ... 4 of a chunk) use a bright picture, those on the left (slots 5 ... 9)
+a dark copy of it under a
 texture id of its own (k 0.23 ... 0.57, CY1 `13/A000` = `14/A000` in shade), and the grass on the left has the
 shadow of the wall painted as a band along its top (CY1 `7/B000`, `13/B000`, CY3 `8/A000`; the rest of the picture is
 pixel-identical to `8/B000`, `14/B000`, `9/A000`). CY1's striped wall in the short underpasses (`6/A000`) is a third
 copy. The search rule above does not cover them: most lie on open road, and the bands and palette steps push the
 correlation down to 0.75 (AL2 0.68). They are chosen by hand in `nfsse/painted_sides.json`: one list per track for `001`, `T01`
 and `R01` (all three have both pictures, the dark one darker in each), one line per pair with place, reason, k and r;
-30 pairs (CY1 6, CY2 4, CY3 4, AL2 8, AL3 8), plus 10 that were looked at and left alone (`rejected`: green against dry
-grass on CY1, two tunnel and bridge pictures of CY2, the normal meadow of AL2, snow without the rock below it and a
-tunnel wall on AL3). `fam.shadow_pairs` merges both lists, so `track_glb.py export` and `fam.py textures` replace these
-too, and raises an error if they contradict each other. No command writes the file; `track_glb.py sides <SIMDATA>`
-checks it against the FAMs and prints further candidates of all tracks (most of them are other ground, not light, so
-each needs a look). The other tracks are not reviewed yet.
+43 pairs (CY1 6, CY2 4, CY3 4, AL1 4, AL2 8, AL3 8, CL2 3, CL3 3, TR6 3), plus 75 that were looked at and left alone
+(`rejected`, each with its reason: mostly another ground, rock edges the twin lacks, tunnel pictures).
+`fam.shadow_pairs` merges both lists, so `track_glb.py export` and `fam.py textures` replace these too, and
+raises an error if they contradict each other. No command writes the file; `track_glb.py sides <SIMDATA>` checks it
+against the FAMs and prints candidates in neither list. All 16 tracks are reviewed (2026-12-27); one candidate
+line stays: TR2 `12A0` <- `20B0`, asphalt against a kerb, cannot be listed because in `R01` the dark one is not darker.
 
 AL2 and AL3 paint by side as well, not by compass: left in shade, right in the sun, which fits a sun in the west because
 both roads run mostly north. Left: rock (AL2 `9/A000` = `10/A000` x 0.69), the meadow with the trees' shadow as a band
@@ -151,9 +152,26 @@ AL22, the variant of AL2 with the same terrain points and the same FAMs, uses `1
 left wherever AL2 has `14/A000`, `14/B000` and `14/C000` (276, 341 and 325 strips; its only other change is the bridge
 truss, `12/x` for `5/x`). So those entries change nothing on AL22, the others (`8/x`, `9/A000`, `13/x`, `18/A000`) do.
 
+AL1 is painted like AL2: rock (`4/A000`), the trees' shadow on the meadow (`11/B000`) and the tree wall (`11/C000`,
+`shift_u` 39) on the left; `10/A000` is a shaded hollow in the meadow on the right, on a slope that faces east. CL2
+(`9/A000`, `9/B000`, `9/C000`) and CL3 (`5/A000`, `5/B000`, `5/C000`) have the dry grass on the left as darker copies of
+the grass on the right, three strips that belong together (x 0.7; the outer one is only darker at its foot). TR6
+paints its canyon by side too, left dark (`05A0`, `05B0`, `05C0`), though the road turns through all directions; `05C0` is
+not a pixel copy of `06C0` (some cracks differ).
+
+Looked at and left alone, not in the list because the check cannot compare them: TR2 `08C0` (trees, 37 % transparent, on
+both sides; its brighter picture `09C0` is never used), TR2 `19B0` / `19C0` (building at the start, other window
+reflections than `07B0` / `07C0`, other size), CL1 `4/B000` and CL2 `11/A000` (rock without a twin). TR1's sand is darker on
+the left (`02B0`, `04A0` ... `04C0` against `03B0`, `05A0` ... `05C0`), but in every direction of the closed loop, and TR5,
+the same track with other pictures, uses the dark level on both sides: probably the ground's colour. (`02B0` is also the
+bright twin of `13B0` in `painted_shadows.json`, so it cannot be listed as dark.) No painted sun: CL1, TR3 (mist; its
+forest is painted in shade), TR4 (night), TR5, TR7.
+
 Painted dark without a bright twin, left alone: AL2 `6/A000` (rock foot on the right, chunks 58-98 and 296-337, linear
 0.010 and darker towards the road; the rock of `17/A000` is similar but stands in snow), AL2 `18/B000` (snow with a blue
-band) and `18/C000` (snowy trees), AL3's tunnel pictures.
+band) and `18/C000` (snowy trees), AL3's tunnel pictures, the dark rock of CL1 (`4/B000`), CL2 (`5/B000`) and CL3
+(`3/B000`), the foot of TR6's wall (`11B0`), TR1's rock `07A0`, and the forests of CL3 (chunks 107-158) and TR3 (chunks
+214-238).
 
 The horizon `horz` is an 8-bit shape (`0x7b`): 640 pixels wide and 97 to 130 high on the open roads,
 456 to 960 wide and 110 to 279 high on the circuits (TR). 640 pixels cover 180° of heading on the open
