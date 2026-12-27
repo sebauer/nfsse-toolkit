@@ -130,7 +130,7 @@ pixel-identical to `8/B000`, `14/B000`, `9/A000`). CY1's striped wall in the sho
 copy. The search rule above does not cover them: most lie on open road, and the bands and palette steps push the
 correlation down to 0.75 (AL2 0.68). They are chosen by hand in `nfsse/painted_sides.json`: one list per track for `001`, `T01`
 and `R01` (all three have both pictures, the dark one darker in each), one line per pair with place, reason, k and r;
-43 pairs (CY1 6, CY2 4, CY3 4, AL1 4, AL2 8, AL3 8, CL2 3, CL3 3, TR6 3), plus 75 that were looked at and left alone
+40 pairs (CY1 6, CY2 4, CY3 4, AL1 4, AL2 8, AL3 8, CL3 3, TR6 3), plus 78 that were looked at and left alone
 (`rejected`, each with its reason: mostly another ground, rock edges the twin lacks, tunnel pictures).
 `fam.shadow_pairs` merges both lists, so `track_glb.py export` and `fam.py textures` replace these too, and
 raises an error if they contradict each other. No command writes the file; `track_glb.py sides <SIMDATA>` checks it
@@ -155,7 +155,8 @@ truss, `12/x` for `5/x`). So those entries change nothing on AL22, the others (`
 AL1 is painted like AL2: rock (`4/A000`), the trees' shadow on the meadow (`11/B000`) and the tree wall (`11/C000`,
 `shift_u` 39) on the left; `10/A000` is a shaded hollow in the meadow on the right, on a slope that faces east. CL2
 (`9/A000`, `9/B000`, `9/C000`) and CL3 (`5/A000`, `5/B000`, `5/C000`) have the dry grass on the left as darker copies of
-the grass on the right, three strips that belong together (x 0.7; the outer one is only darker at its foot). TR6
+the grass on the right, three strips that belong together (x 0.7; the outer one is only darker at its foot). CL2 keeps its
+dark ones (`rejected`): with the bright ones its slopes looked too bright and flat in NFSSE Reloaded. TR6
 paints its canyon by side too, left dark (`05A0`, `05B0`, `05C0`), though the road turns through all directions; `05C0` is
 not a pixel copy of `06C0` (some cracks differ).
 

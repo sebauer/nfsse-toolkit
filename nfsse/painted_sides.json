@@ -71,9 +71,9 @@
    {"dark": "background/17/B000", "bright": "background/7/C000", "where": "gravel, right", "rejected": "another ground, only similar flipped", "k": 0.896, "r": 0.7962}
   ],
   "CL2": [
-   {"dark": "background/9/A000", "bright": "background/10/A000", "where": "grass, left, chunks 0-11 74-96", "reason": "same picture, painted in shade; goes with 9/B000", "k": 0.688, "r": 0.8767},
-   {"dark": "background/9/B000", "bright": "background/10/B000", "where": "grass, left", "reason": "same picture, painted in shade", "k": 0.695, "r": 0.9431},
-   {"dark": "background/9/C000", "bright": "background/10/C000", "where": "grass, left", "reason": "same picture, painted in shade (darker towards its foot); goes with 9/B000", "k": 0.924, "r": 0.9425},
+   {"dark": "background/9/A000", "bright": "background/10/A000", "where": "grass, left, chunks 0-11 74-96", "rejected": "same picture, painted in shade, but the slopes looked too bright and flat with it in NFSSE Reloaded (the author, 2026-12-27); goes with 9/B000", "k": 0.688, "r": 0.8767},
+   {"dark": "background/9/B000", "bright": "background/10/B000", "where": "grass, left", "rejected": "same picture, painted in shade, but the slopes looked too bright and flat with it in NFSSE Reloaded (the author, 2026-12-27); goes with 9/A000 and 9/C000", "k": 0.695, "r": 0.9431},
+   {"dark": "background/9/C000", "bright": "background/10/C000", "where": "grass, left", "rejected": "same picture, painted in shade, but the slopes looked too bright and flat with it in NFSSE Reloaded (the author, 2026-12-27); goes with 9/B000", "k": 0.924, "r": 0.9425},
    {"dark": "background/5/C000", "bright": "background/10/C000", "where": "grass above the rock, left", "rejected": "the black rock edge at its foot joins the rock; the twin has none", "k": 0.842, "r": 0.8788},
    {"dark": "background/6/A000", "bright": "background/10/A000", "where": "grass below the rock, right", "rejected": "the black rock edges at its top and bottom join the rock; the twin has none", "k": 0.795, "r": 0.9047},
    {"dark": "background/8/A000", "bright": "background/9/C000", "where": "green meadow, left, chunks 97-141", "rejected": "green meadow against dry grass: another ground, only similar flipped", "k": 0.826, "r": 0.8445},
