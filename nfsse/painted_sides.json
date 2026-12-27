@@ -81,9 +81,9 @@
    {"dark": "background/10/A000", "bright": "background/9/C000", "where": "grass, right", "rejected": "another grass, not light", "k": 0.884, "r": 0.8571}
   ],
   "CL3": [
-   {"dark": "background/5/A000", "bright": "background/6/A000", "where": "grass, left", "reason": "same picture, painted in shade; goes with 5/B000", "k": 0.704, "r": 0.9089},
-   {"dark": "background/5/B000", "bright": "background/6/B000", "where": "grass, left", "reason": "same picture, painted in shade", "k": 0.692, "r": 0.9643},
-   {"dark": "background/5/C000", "bright": "background/6/C000", "where": "grass, left", "reason": "same picture, painted in shade (darker towards its foot); goes with 5/B000", "k": 0.931, "r": 0.9724},
+   {"dark": "background/5/A000", "bright": "background/6/A000", "where": "grass, left", "rejected": "same picture, painted in shade, but the slopes looked too bright with it in NFSSE Reloaded, as on CL2 (the author, 2026-12-27); goes with 5/B000", "k": 0.704, "r": 0.9089},
+   {"dark": "background/5/B000", "bright": "background/6/B000", "where": "grass, left", "rejected": "same picture, painted in shade, but the slopes looked too bright with it in NFSSE Reloaded, as on CL2 (the author, 2026-12-27); goes with 5/A000 and 5/C000", "k": 0.692, "r": 0.9643},
+   {"dark": "background/5/C000", "bright": "background/6/C000", "where": "grass, left", "rejected": "same picture, painted in shade, but the slopes looked too bright with it in NFSSE Reloaded, as on CL2 (the author, 2026-12-27); goes with 5/B000", "k": 0.931, "r": 0.9724},
    {"dark": "background/2/A000", "bright": "background/1/A000", "where": "forest road, chunks 107-158", "rejected": "the shade of the forest around it; the ground beside it has no bright pictures", "k": 0.74, "r": 0.8156},
    {"dark": "background/3/C000", "bright": "background/6/C000", "where": "grass above the rock, left", "rejected": "another grass, not light", "k": 0.871, "r": 0.9036},
    {"dark": "background/4/A000", "bright": "background/6/A000", "where": "grass below the rock, right", "rejected": "the black rock edge along its top joins the rock; the twin has none", "k": 0.801, "r": 0.9276},
