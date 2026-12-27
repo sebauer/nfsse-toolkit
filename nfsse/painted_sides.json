@@ -1,0 +1,30 @@
+{
+ "about": "painted sides: sun and shade painted into the walls and verges beside the open road, the same picture once bright and once dark. Export and the variant textures (fam.shadow_pairs) give the dark one the bright twin's picture, as for painted_shadows.json (docs/FORMATS.md \"Painted shadows\"). Chosen by hand from the pictures and where the TRI uses them; no command writes this file (track_glb.py sides checks it and prints candidates). One list per track for the FAMs in \"fams\". Entries with \"rejected\" (the reason) were looked at and stay as painted. k = brightness factor dark ~ k x bright, r = RGB correlation, both from the 001 pictures (painted_shadows.shadow_fit; a rejected twin that is flipped: measured flipped).",
+ "fams": ["001", "T01", "R01"],
+ "tracks": {
+  "CY1": [
+   {"dark": "background/6/A000", "bright": "background/16/A000", "where": "striped wall in the 4 short underpasses, chunks 125 127 365 367", "reason": "same picture, painted in shade; the road under these bridges is unpainted too (painted_shadows.json)", "k": 0.268, "r": 0.8609},
+   {"dark": "background/7/B000", "bright": "background/8/B000", "where": "dry grass, left", "reason": "same picture but for the shadow of the wall painted along its top (52 % of the pixels identical)", "k": 0.748, "r": 0.7758},
+   {"dark": "background/13/A000", "bright": "background/14/A000", "where": "concrete wall, left", "reason": "same picture, painted in shade", "k": 0.233, "r": 0.8782},
+   {"dark": "background/13/B000", "bright": "background/14/B000", "where": "green grass, left", "reason": "same picture but for the shadow of the wall painted along its top (61 % of the pixels identical)", "k": 0.72, "r": 0.7462},
+   {"dark": "background/13/C000", "bright": "background/14/C000", "where": "block wall, left", "reason": "same picture, painted in shade", "k": 0.567, "r": 0.9082},
+   {"dark": "background/15/A000", "bright": "background/16/A000", "where": "concrete wall with an orange stripe, left", "reason": "same picture, painted in shade", "k": 0.267, "r": 0.8634},
+   {"dark": "background/13/B000", "bright": "background/7/B000", "where": "green grass", "rejected": "green against dry grass: another ground, not light", "k": 0.74, "r": 0.8831},
+   {"dark": "background/14/B000", "bright": "background/8/B000", "where": "green grass", "rejected": "green against dry grass: another ground, not light", "k": 0.751, "r": 0.87}
+  ],
+  "CY2": [
+   {"dark": "background/6/A000", "bright": "background/7/A000", "where": "concrete wall with an orange stripe, left", "reason": "same picture, painted in shade", "k": 0.333, "r": 0.9072},
+   {"dark": "background/13/A000", "bright": "background/14/A000", "where": "concrete wall, left", "reason": "same picture, painted in shade", "k": 0.254, "r": 0.8802},
+   {"dark": "background/13/B000", "bright": "background/14/B000", "where": "concrete wall, left", "reason": "same picture, painted in shade", "k": 0.254, "r": 0.8802},
+   {"dark": "background/15/B000", "bright": "background/16/B000", "where": "panel wall, left, chunks 283-301", "reason": "same picture, painted in shade", "k": 0.482, "r": 0.7892},
+   {"dark": "background/3/A000", "bright": "background/5/A000", "where": "road of the long tunnel, chunks 148-191", "rejected": "twin only flipped in v; painted for the tunnel like the pictures around it", "k": 0.635, "r": 0.8737},
+   {"dark": "background/8/A000", "bright": "background/13/C000", "where": "wall strip under the bridges", "rejected": "twin only flipped in u; next to no area, and the walls beside it (8/B000, 8/C000) have pictures of their own without a bright twin", "k": 0.242, "r": 0.8799}
+  ],
+  "CY3": [
+   {"dark": "background/3/A000", "bright": "background/4/A000", "where": "concrete wall with an orange stripe, left", "reason": "same picture, painted in shade", "k": 0.277, "r": 0.83},
+   {"dark": "background/8/A000", "bright": "background/9/A000", "where": "grass, left", "reason": "same picture but for the shadow of the wall painted along its top (48 % of the pixels identical)", "k": 0.678, "r": 0.747},
+   {"dark": "background/8/B000", "bright": "background/9/B000", "where": "wall, left", "reason": "same picture, painted in shade", "k": 0.356, "r": 0.88},
+   {"dark": "background/10/A000", "bright": "background/11/A000", "where": "wall with vents, left", "reason": "same picture, painted in shade", "k": 0.434, "r": 0.9483}
+  ]
+ }
+}

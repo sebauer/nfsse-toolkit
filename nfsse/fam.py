@@ -15,7 +15,8 @@ families"; how the game draws the horizon: docs/EXE.md "Horizon".
   python3 fam.py textures <track.FAM> <dir>      every texture of parts 0, 1, 3 as <dir>/<material>.png under the
                                                  converter's glb material name ('/' -> '_') plus <dir>/map.json; this
                                                  is how a T01 / R01 / M01 variant replaces the 001 textures of the glb;
-                                                 the painted shadows of painted_shadows.json get their bright twin
+                                                 the painted shadows of painted_shadows.json and the shaded
+                                                 pictures of painted_sides.json get their bright twin
   python3 fam.py texcheck <track.FAM> <track.glb>
                                                  compare the FAM's textures (painted shadows unpainted) with those
                                                  embedded in a track glb (track_glb.py export; 001 must reproduce
@@ -165,18 +166,36 @@ def textures(d,x4=True,listed=()):
 # bright twin's picture, so a renderer with real light and shadow does the darkening itself. An entry with "keep"
 # (reason) keeps its painted copy (long tunnels: AL1, AL3, CL2, where the dark walls need the dark road).
 SHADOWS_PATH=os.path.join(os.path.dirname(os.path.abspath(__file__)),'painted_shadows.json')
+# Painted sides (docs/FORMATS.md "Painted shadows"): sun and shade painted into the open road's walls and verges, the same
+# picture once bright and once dark. painted_sides.json is chosen by hand, no command writes it: per track (one list for
+# the FAMs named in its "fams") the pairs treated like the above, and those looked at and left alone ("rejected").
+SIDES_PATH=os.path.join(os.path.dirname(os.path.abspath(__file__)),'painted_sides.json')
 
-def shadow_pairs(fam_name,path=SHADOWS_PATH):
-    """{dark material: bright material} listed for a FAM file name ('CY1_001.FAM'); {} without a list or entry"""
-    if not path or not os.path.exists(path): return {}
-    js=json.load(open(path))
-    return {e['dark']:e['bright'] for e in js.get('fams',{}).get(os.path.basename(fam_name).upper(),[])
-            if not e.get('keep')}
+def side_entries(fam_name,path=SIDES_PATH):
+    """the entries of painted_sides.json for a FAM file name, rejected ones included; [] without a list or entry"""
+    if not path or not os.path.exists(path): return []
+    js=json.load(open(path,encoding='utf-8'))
+    track,_,v=os.path.basename(fam_name).upper().split('.')[0].partition('_')
+    return js['tracks'].get(track,[]) if v in js['fams'] else []
 
-def unpaint(tx,fam_name,path=SHADOWS_PATH):
+def shadow_pairs(fam_name,path=SHADOWS_PATH,sides=SIDES_PATH):
+    """{dark material: bright material} listed for a FAM file name ('CY1_001.FAM'), painted shadows and painted sides
+    together; {} without a list or entry. ValueError if the lists contradict each other: a dark one listed twice (also
+    against a "keep"), or a bright one that is itself listed as dark"""
+    es=[]
+    if path and os.path.exists(path):
+        es=json.load(open(path)).get('fams',{}).get(os.path.basename(fam_name).upper(),[])
+    es=es+[e for e in side_entries(fam_name,sides) if not e.get('rejected')]
+    dark=[e['dark'] for e in es]
+    bad=sorted({k for k in dark if dark.count(k)>1}|{e['bright'] for e in es if e['bright'] in dark})
+    if bad: raise ValueError('%s: painted_shadows.json / painted_sides.json contradict each other: %s'%(
+        os.path.basename(fam_name),' '.join(bad)))
+    return {e['dark']:e['bright'] for e in es if not e.get('keep')}
+
+def unpaint(tx,fam_name,path=SHADOWS_PATH,sides=SIDES_PATH):
     """textures() with every listed dark copy (shadow_pairs) replaced by its bright twin's picture (a new dict)"""
     out=dict(tx)
-    for dk,bk in shadow_pairs(fam_name,path).items():
+    for dk,bk in shadow_pairs(fam_name,path,sides).items():
         if dk in tx and bk in tx: out[dk]=(tx[bk][0],'%s (bright twin of the painted shadow %s)'%(tx[bk][1],tx[dk][1]))
     return out
 
