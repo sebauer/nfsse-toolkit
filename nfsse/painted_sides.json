@@ -1,5 +1,5 @@
 {
- "about": "painted sides: sun and shade painted into the walls and verges beside the open road, the same picture once bright and once dark. Export and the variant textures (fam.shadow_pairs) give the dark one the bright twin's picture, as for painted_shadows.json (docs/FORMATS.md \"Painted shadows\"). Chosen by hand from the pictures and where the TRI uses them; no command writes this file (track_glb.py sides checks it and prints candidates). One list per track for the FAMs in \"fams\". Entries with \"rejected\" (the reason) were looked at and stay as painted. k = brightness factor dark ~ k x bright, r = RGB correlation, both from the 001 pictures (painted_shadows.shadow_fit; a rejected twin that is flipped: measured flipped).",
+ "about": "painted sides: sun and shade painted into the walls and verges beside the open road, the same picture once bright and once dark. Export and the variant textures (fam.shadow_pairs) give the dark one the bright twin's picture, as for painted_shadows.json (docs/FORMATS.md \"Painted shadows\"). Chosen by hand from the pictures and where the TRI uses them; no command writes this file (track_glb.py sides checks it and prints candidates). One list per track for the FAMs in \"fams\". Entries with \"rejected\" (the reason) were looked at and stay as painted. k = brightness factor dark ~ k x bright, r = RGB correlation, both from the 001 pictures (painted_shadows.shadow_fit; a rejected twin that is flipped: measured flipped; an entry with \"shift_u\", a tree wall whose bright picture is shifted: painted_shadows.shifted_fit).",
  "fams": ["001", "T01", "R01"],
  "tracks": {
   "CY1": [
@@ -25,6 +25,32 @@
    {"dark": "background/8/A000", "bright": "background/9/A000", "where": "grass, left", "reason": "same picture but for the shadow of the wall painted along its top (48 % of the pixels identical)", "k": 0.678, "r": 0.747},
    {"dark": "background/8/B000", "bright": "background/9/B000", "where": "wall, left", "reason": "same picture, painted in shade", "k": 0.356, "r": 0.88},
    {"dark": "background/10/A000", "bright": "background/11/A000", "where": "wall with vents, left", "reason": "same picture, painted in shade", "k": 0.434, "r": 0.9483}
+  ],
+  "AL2": [
+   {"dark": "background/8/A000", "bright": "background/7/A000", "where": "grass above the cliff that falls away from the road, right, chunks 178-179 204-217 529-544", "reason": "same picture, painted in shade (darker towards the cliff); goes with 8/B000", "k": 0.614, "r": 0.7788},
+   {"dark": "background/8/B000", "bright": "background/7/B000", "where": "cliff that falls away from the road, right, chunks 178-179 204-217 529-544", "reason": "same picture, painted in shade; it faces east, 7/B000 west", "k": 0.475, "r": 0.9128},
+   {"dark": "background/9/A000", "bright": "background/10/A000", "where": "rock, left", "reason": "same picture, painted in shade", "k": 0.685, "r": 0.9062},
+   {"dark": "background/13/A000", "bright": "background/15/B000", "where": "meadow, left, chunks 479-519", "reason": "same picture but for the shadow of the trees painted along its top (52 % of the pixels identical)", "k": 0.639, "r": 0.6817},
+   {"dark": "background/13/B000", "bright": "background/15/C000", "where": "tree wall, left, chunks 479-519", "reason": "same trees, painted in shade; the bright picture has them shifted by half a width (shift_u: bright moved right by so many pixels fits, used by the check only)", "shift_u": 39, "k": 0.408, "r": 0.704},
+   {"dark": "background/14/B000", "bright": "background/15/B000", "where": "meadow, left", "reason": "same picture but for the shadow of the trees painted along its top (52 % of the pixels identical); AL22 uses the bright one here", "k": 0.64, "r": 0.6821},
+   {"dark": "background/14/C000", "bright": "background/15/C000", "where": "tree wall, left", "reason": "same trees, painted in shade; the bright picture has them shifted by half a width (shift_u: bright moved right by so many pixels fits, used by the check only); AL22 uses the bright one here", "shift_u": 39, "k": 0.408, "r": 0.7041},
+   {"dark": "background/18/A000", "bright": "background/10/A000", "where": "rock, both sides, chunks 461-478 513-577", "reason": "same picture as 9/A000, painted in shade", "k": 0.685, "r": 0.9062},
+   {"dark": "background/8/A000", "bright": "background/14/A000", "where": "grass above the cliff, right", "rejected": "14/A000 lacks the black rock edge along the top that joins the cliff; 7/A000 has it", "k": 0.78, "r": 0.8645},
+   {"dark": "background/14/A000", "bright": "background/7/A000", "where": "meadow verge, left", "rejected": "the normal meadow, used on both sides (15/A000 is the same picture); the twin has the rock edge of the cliff", "k": 0.777, "r": 0.8351},
+   {"dark": "background/15/A000", "bright": "background/7/A000", "where": "meadow verge, right", "rejected": "the normal meadow, used on both sides (14/A000 is the same picture); the twin has the rock edge of the cliff", "k": 0.777, "r": 0.8351}
+  ],
+  "AL3": [
+   {"dark": "background/4/A000", "bright": "background/5/A000", "where": "foot of the canyon wall, left", "reason": "same picture, painted in shade (dark towards the top); goes with 4/B000", "k": 0.971, "r": 0.9646},
+   {"dark": "background/4/B000", "bright": "background/5/B000", "where": "canyon wall, left", "reason": "same picture, painted in shade", "k": 0.672, "r": 0.9389},
+   {"dark": "background/4/C000", "bright": "background/5/C000", "where": "top of the canyon wall, left", "reason": "same picture, its rock painted in shade, the snow identical (63 % of the pixels); goes with 4/B000", "k": 0.958, "r": 0.9812},
+   {"dark": "background/8/A000", "bright": "background/16/A000", "where": "rock, left, chunks 0-41", "reason": "same picture, painted in shade", "k": 0.8, "r": 0.9684},
+   {"dark": "background/8/B000", "bright": "background/9/B000", "where": "snowy meadow, left, chunks 0-116", "reason": "same picture but for the shadow of the trees painted along its top (52 % of the pixels identical)", "k": 0.871, "r": 0.8632},
+   {"dark": "background/8/C000", "bright": "background/9/C000", "where": "tree wall, left, chunks 0-116 213-232", "reason": "same trees, painted in shade; the bright picture has them shifted by half a width (shift_u: bright moved right by so many pixels fits, used by the check only)", "shift_u": 39, "k": 0.607, "r": 0.7415},
+   {"dark": "background/13/A000", "bright": "background/14/A000", "where": "stone wall at the tunnel mouths, left", "reason": "same picture, painted in shade", "k": 0.675, "r": 0.935},
+   {"dark": "background/15/A000", "bright": "background/16/A000", "where": "rock, left", "reason": "same picture, painted in shade", "k": 0.83, "r": 0.971},
+   {"dark": "background/4/C000", "bright": "background/12/C000", "where": "top of the canyon wall, left", "rejected": "rock below the snow against snow only: another ground, not light", "k": 0.641, "r": 0.2999},
+   {"dark": "background/5/C000", "bright": "background/12/C000", "where": "top of the canyon wall, right", "rejected": "rock below the snow against snow only: another ground, not light", "k": 0.705, "r": 0.3885},
+   {"dark": "background/6/B000", "bright": "background/4/B000", "where": "wall of the long tunnel, chunks 154-159", "rejected": "painted for the tunnel like the pictures around it", "k": 0.413, "r": 0.8011}
   ]
  }
 }

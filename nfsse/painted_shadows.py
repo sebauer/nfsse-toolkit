@@ -20,8 +20,10 @@ variant texture export (fam.unpaint) follow. Rule, from the data of all 16 track
     bridges (runs of 12 tunnel nodes on AL1 and on CY2), so it stays a reviewed list entry.
 
 Painted sides (same section of FORMATS.md): the game also paints sun and shade into the walls and verges of the open
-road (CY1 ... CY3). Which of those get their bright twin is chosen by hand in fam.SIDES_PATH (painted_sides.json), apart from
-the rule and the list above; sides_report() (command `sides`) checks that list and prints further candidates.
+road (CY1 ... CY3, AL2, AL3). Which of those get their bright twin is chosen by hand in fam.SIDES_PATH
+(painted_sides.json), apart from the rule and the list above; sides_report() (command `sides`) checks that list and
+prints further candidates. The candidate search does not find tree walls (cut-out, their bright picture shifted in u:
+listed with "shift_u", shifted_fit) nor copies with only a small dark part (k near 1: AL3 4/A000, 4/C000).
 
 Needs numpy and Pillow (fam.textures).
 """
@@ -39,8 +41,9 @@ SHADOW_MODES = (4, 7, 9, 12, 13)
 SHADOW_FAMS = (('ETRACKFM', '001'), ('NTRACKFM', 'T01'), ('NTRACKFM', 'R01'))
 SHADOW_TRACKS = ('AL1', 'AL2', 'AL3', 'CL1', 'CL2', 'CL3', 'CY1', 'CY2', 'CY3', 'TR1', 'TR2', 'TR3', 'TR4', 'TR5',
                  'TR6', 'TR7')
-SIDE_R = 0.78           # sides_report: darker copy (the weakest pair of the list: CY2 15/B000, 0.789)
+SIDE_R = 0.78           # sides_report: darker copy (the weakest one of CY1 ... CY3: CY2 15/B000, 0.789)
 SIDE_BAND = 0.4         # or a shade band: at least this share of the pixels identical (CY1 7/B000 0.52)
+SIDE_MASK = 0.95        # shifted_fit: at least this share of the pixels opaque in both or in neither (tree walls 0.99)
 
 
 def texture_id(material, closed):
@@ -57,9 +60,27 @@ def shadow_fit(dark, bright):
     if dark.shape != bright.shape: return None
     op = (dark[..., 3] > 0) & (bright[..., 3] > 0)
     if op.mean() < 0.9: return None
+    return _fit(dark, bright, op)
+
+
+def _fit(dark, bright, op):
+    """(k, r) over the pixels op (shadow_fit); None for a picture of one value"""
+    import numpy as np
     y, x = dark[..., :3][op].astype(float).ravel(), bright[..., :3][op].astype(float).ravel()
     if x.std() == 0 or y.std() == 0: return None
     return float((x * y).sum() / (x * x).sum()), float(np.corrcoef(x, y)[0, 1])
+
+
+def shifted_fit(dark, bright, shift):
+    """(k, r) as shadow_fit for a list entry with "shift_u" (tree walls: cut-out pictures, too transparent for
+    shadow_fit, the bright one drawn `shift` pixels further left): bright moved right by shift (wrapping round), over
+    the pixels opaque in both; None if the sizes or, once shifted, the outlines differ (SIDE_MASK). Only for the
+    check: fam.unpaint does not shift."""
+    import numpy as np
+    if dark.shape != bright.shape: return None
+    b = np.roll(bright, shift, 1)
+    if ((dark[..., 3] > 0) == (b[..., 3] > 0)).mean() < SIDE_MASK: return None
+    return _fit(dark, b, (dark[..., 3] > 0) & (b[..., 3] > 0))
 
 
 def shadows(tri_path, fam_path):
@@ -175,9 +196,9 @@ def side_fit(dark, bright):
 
 def sides_report(simdata):
     """read only: per track painted_sides.json against every FAM it applies to (error: a picture missing, or the dark
-    one not darker) and, from 001, the open candidates: a darker copy (r >= SIDE_R, k < SHADOW_K) or a picture with a
-    shade band (SIDE_BAND) of an open-road texture, its dark one in neither list; only the best twin each. -> the lines,
-    whether there was no error"""
+    one not darker; an entry with "shift_u" by shifted_fit) and, from 001, the open candidates: a darker copy
+    (r >= SIDE_R, k < SHADOW_K) or a picture with a shade band (SIDE_BAND) of an open-road texture, its dark one in
+    neither list; only the best twin each. -> the lines, whether there was no error"""
     out, ok = [], True
     for tr in SHADOW_TRACKS:
         fams = [(v, p) for v, p in ((v, os.path.join(simdata, folder, '%s_%s.FAM' % (tr, v))) for folder, v in
@@ -191,7 +212,11 @@ def sides_report(simdata):
             for v in sorted(tx):
                 if not fam.side_entries('%s_%s.FAM' % (tr, v)): continue
                 a, b = tx[v].get(e['dark']), tx[v].get(e['bright'])
-                f = side_fit(a, b) if a is not None and b is not None else None
+                f = None
+                if a is not None and b is not None:
+                    s = e.get('shift_u')
+                    f = shifted_fit(a, b, s) if s else side_fit(a, b)
+                    if f and s: f = f + ('shift u %d' % s,)
                 if f is None or _mean(a) >= _mean(b): ok = False
                 vals.append('%s %s' % (v, 'k %.3f r %.4f%s' % (f[0], f[1], ' ' + f[2] if f[2] else '') if f else 'MISSING'))
             out.append('%s %-8s %-18s <- %-18s %s' % (tr, 'rejected' if e.get('rejected') else 'listed', e['dark'],

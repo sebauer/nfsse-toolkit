@@ -121,19 +121,39 @@ twin's picture, for renderers with real light and shadow. Entries marked `keep` 
 AL3 and CL2 paint walls and ceiling dark as well, and the bright road under them did not fit (of the roof shadows only
 those under the bridges and arches of CY1, CY2, TR1, TR5 are unpainted).
 
-**Painted sides.** The city tracks CY1, CY2 and CY3 also paint the sun into the open road: the walls on the right
+**Painted sides.** CY1, CY2, CY3, AL2 and AL3 also paint the sun into the open road. On the city tracks the walls on the right
 (texture slots 0 ... 4 of a chunk) use a bright picture, those on the left (slots 5 ... 9) a dark copy of it under a
 texture id of its own (k 0.23 ... 0.57, CY1 `13/A000` = `14/A000` in shade), and the grass on the left has the
 shadow of the wall painted as a band along its top (CY1 `7/B000`, `13/B000`, CY3 `8/A000`; the rest of the picture is
 pixel-identical to `8/B000`, `14/B000`, `9/A000`). CY1's striped wall in the short underpasses (`6/A000`) is a third
 copy. The search rule above does not cover them: most lie on open road, and the bands and palette steps push the
-correlation down to 0.75. They are chosen by hand in `nfsse/painted_sides.json`: one list per track for `001`, `T01`
+correlation down to 0.75 (AL2 0.68). They are chosen by hand in `nfsse/painted_sides.json`: one list per track for `001`, `T01`
 and `R01` (all three have both pictures, the dark one darker in each), one line per pair with place, reason, k and r;
-14 pairs, plus 4 that were looked at and left alone (`rejected`: green against dry grass on CY1, two tunnel and bridge
-pictures of CY2). `fam.shadow_pairs` merges both lists, so `track_glb.py export` and `fam.py textures` replace these
+30 pairs (CY1 6, CY2 4, CY3 4, AL2 8, AL3 8), plus 10 that were looked at and left alone (`rejected`: green against dry
+grass on CY1, two tunnel and bridge pictures of CY2, the normal meadow of AL2, snow without the rock below it and a
+tunnel wall on AL3). `fam.shadow_pairs` merges both lists, so `track_glb.py export` and `fam.py textures` replace these
 too, and raises an error if they contradict each other. No command writes the file; `track_glb.py sides <SIMDATA>`
 checks it against the FAMs and prints further candidates of all tracks (most of them are other ground, not light, so
 each needs a look). The other tracks are not reviewed yet.
+
+AL2 and AL3 paint by side as well, not by compass: left in shade, right in the sun, which fits a sun in the west because
+both roads run mostly north. Left: rock (AL2 `9/A000` = `10/A000` x 0.69), the meadow with the trees' shadow as a band
+along its top (AL2 `14/B000`, `13/A000`, AL3 `8/B000`, blue on the snow; the rest pixel-identical), the tree wall
+behind it (AL2 `14/C000`, `13/B000`, AL3 `8/C000`) and AL3's canyon wall, three strips that belong together (`4/A000`,
+`4/B000`, `4/C000`; in the first and the last only a part is dark, k 0.97 and 0.96, so the candidate search misses
+them). Exceptions: AL2 `8/A000` and `8/B000` are shaded on the right, a cliff that falls away from the road and faces
+east; AL2 `18/A000`, the same picture as `9/A000`, lies on both sides.
+
+The tree walls are cut-out pictures (16 % transparent), and the bright one has the same trees half a picture further along
+(moved right by 39 pixels it fits, outlines 99 % equal). Their entries carry `shift_u`, which only the check uses
+(`painted_shadows.shifted_fit`). The swap itself does not shift, so the trees' outline moves by half a picture. EA did the same:
+AL22, the variant of AL2 with the same terrain points and the same FAMs, uses `15/A000`, `15/B000` and `15/C000` on the
+left wherever AL2 has `14/A000`, `14/B000` and `14/C000` (276, 341 and 325 strips; its only other change is the bridge
+truss, `12/x` for `5/x`). So those entries change nothing on AL22, the others (`8/x`, `9/A000`, `13/x`, `18/A000`) do.
+
+Painted dark without a bright twin, left alone: AL2 `6/A000` (rock foot on the right, chunks 58-98 and 296-337, linear
+0.010 and darker towards the road; the rock of `17/A000` is similar but stands in snow), AL2 `18/B000` (snow with a blue
+band) and `18/C000` (snowy trees), AL3's tunnel pictures.
 
 The horizon `horz` is an 8-bit shape (`0x7b`): 640 pixels wide and 97 to 130 high on the open roads,
 456 to 960 wide and 110 to 279 high on the circuits (TR). 640 pixels cover 180° of heading on the open

@@ -37,7 +37,7 @@ nfsse-enhanced.
 | `track_glb.py` | track model exporter (terrain, fences, sprite and 3D props from the TRI and a FAM) laid out like the converter's glb, fences by the EXE's rules; the command line for the modules below (`export`, `compare`, `overlaps`, `shadows`, `sides`, `shapes`, `famdiff`) |
 | `glb_write.py` | glb writer (flat-shaded meshes in the converter + Blender layout) and reader, for `track_glb.py` |
 | `track_overlaps.py` | terrain overlapping a far road part (hairpins of CL3, AL2 / AL22): cut and listed for Reloaded (`track_glb.py overlaps`) |
-| `painted_shadows.py` | painted roof shadows (darker copies of open-road textures) found per FAM (`track_glb.py shadows`, list `painted_shadows.json`) and shade painted into walls and verges (hand-made list `painted_sides.json`, checked by `track_glb.py sides`); export gives both their bright twin |
+| `painted_shadows.py` | painted roof shadows (darker copies of open-road textures) found per FAM (`track_glb.py shadows`, list `painted_shadows.json`) and shade painted into walls, verges and tree walls (hand-made list `painted_sides.json`, checked by `track_glb.py sides`); export gives both their bright twin |
 | `track_compare.py` | our track model against a converter glb node by node (`track_glb.py compare`), terrain shapes and FAM part 0 checks (`shapes`, `famdiff`) |
 | `bnk.py` | EA sound banks (SIMDATA/SOUNDBNK/*.BNK): list the slots, export them as WAV |
 | `dash.py` | cockpit archives (SIMDATA/(G)DASH/<car>DH.FSH): export the dashboard art and its animation data |
