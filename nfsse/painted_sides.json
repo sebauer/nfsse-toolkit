@@ -1,5 +1,5 @@
 {
- "about": "painted sides: sun and shade painted into the walls and verges beside the open road, the same picture once bright and once dark. Export and the variant textures (fam.shadow_pairs) give the dark one the bright twin's picture, as for painted_shadows.json (docs/FORMATS.md \"Painted shadows\"). Chosen by hand from the pictures and where the TRI uses them; no command writes this file (track_glb.py sides checks it and prints candidates). One list per track for the FAMs in \"fams\". Entries with \"rejected\" (the reason) were looked at and stay as painted. k = brightness factor dark ~ k x bright, r = RGB correlation, both from the 001 pictures (painted_shadows.shadow_fit; a rejected twin that is flipped: measured flipped).",
+ "about": "painted sides: sun and shade painted into the walls and verges beside the open road, the same picture once bright and once dark. Export and the variant textures (fam.shadow_pairs) give the dark one the bright twin's picture, as for painted_shadows.json (docs/FORMATS.md \"Painted shadows\"). Chosen by hand from the pictures and where the TRI uses them; no command writes this file (track_glb.py sides checks it and prints candidates). One list per track for the FAMs in \"fams\". Entries with \"rejected\" (the reason) were looked at and stay as painted. k = brightness factor dark ~ k x bright, r = RGB correlation, both from the 001 pictures (painted_shadows.shadow_fit; a rejected twin that is flipped: measured flipped; an entry with \"shift_u\", a tree wall whose bright picture is shifted: painted_shadows.shifted_fit).",
  "fams": ["001", "T01", "R01"],
  "tracks": {
   "CY1": [
@@ -10,7 +10,8 @@
    {"dark": "background/13/C000", "bright": "background/14/C000", "where": "block wall, left", "reason": "same picture, painted in shade", "k": 0.567, "r": 0.9082},
    {"dark": "background/15/A000", "bright": "background/16/A000", "where": "concrete wall with an orange stripe, left", "reason": "same picture, painted in shade", "k": 0.267, "r": 0.8634},
    {"dark": "background/13/B000", "bright": "background/7/B000", "where": "green grass", "rejected": "green against dry grass: another ground, not light", "k": 0.74, "r": 0.8831},
-   {"dark": "background/14/B000", "bright": "background/8/B000", "where": "green grass", "rejected": "green against dry grass: another ground, not light", "k": 0.751, "r": 0.87}
+   {"dark": "background/14/B000", "bright": "background/8/B000", "where": "green grass", "rejected": "green against dry grass: another ground, not light", "k": 0.751, "r": 0.87},
+   {"dark": "background/3/A000", "bright": "background/1/A000", "where": "road of the long tunnel, chunks 266-292", "rejected": "painted for the tunnel like the pictures around it", "k": 0.699, "r": 0.7804}
   ],
   "CY2": [
    {"dark": "background/6/A000", "bright": "background/7/A000", "where": "concrete wall with an orange stripe, left", "reason": "same picture, painted in shade", "k": 0.333, "r": 0.9072},
@@ -24,7 +25,130 @@
    {"dark": "background/3/A000", "bright": "background/4/A000", "where": "concrete wall with an orange stripe, left", "reason": "same picture, painted in shade", "k": 0.277, "r": 0.83},
    {"dark": "background/8/A000", "bright": "background/9/A000", "where": "grass, left", "reason": "same picture but for the shadow of the wall painted along its top (48 % of the pixels identical)", "k": 0.678, "r": 0.747},
    {"dark": "background/8/B000", "bright": "background/9/B000", "where": "wall, left", "reason": "same picture, painted in shade", "k": 0.356, "r": 0.88},
-   {"dark": "background/10/A000", "bright": "background/11/A000", "where": "wall with vents, left", "reason": "same picture, painted in shade", "k": 0.434, "r": 0.9483}
+   {"dark": "background/10/A000", "bright": "background/11/A000", "where": "wall with vents, left", "reason": "same picture, painted in shade", "k": 0.434, "r": 0.9483},
+   {"dark": "background/3/B000", "bright": "background/9/A000", "where": "grass", "rejected": "another grass, the same picture on both sides (3/B000 and 4/B000)", "k": 0.809, "r": 0.8571},
+   {"dark": "background/4/B000", "bright": "background/9/A000", "where": "grass", "rejected": "another grass, the same picture on both sides (3/B000 and 4/B000)", "k": 0.808, "r": 0.8575}
+  ],
+  "AL2": [
+   {"dark": "background/8/A000", "bright": "background/7/A000", "where": "grass above the cliff that falls away from the road, right, chunks 178-179 204-217 529-544", "reason": "same picture, painted in shade (darker towards the cliff); goes with 8/B000", "k": 0.614, "r": 0.7788},
+   {"dark": "background/8/B000", "bright": "background/7/B000", "where": "cliff that falls away from the road, right, chunks 178-179 204-217 529-544", "reason": "same picture, painted in shade; it faces east, 7/B000 west", "k": 0.475, "r": 0.9128},
+   {"dark": "background/9/A000", "bright": "background/10/A000", "where": "rock, left", "reason": "same picture, painted in shade", "k": 0.685, "r": 0.9062},
+   {"dark": "background/13/A000", "bright": "background/15/B000", "where": "meadow, left, chunks 479-519", "reason": "same picture but for the shadow of the trees painted along its top (52 % of the pixels identical)", "k": 0.639, "r": 0.6817},
+   {"dark": "background/13/B000", "bright": "background/15/C000", "where": "tree wall, left, chunks 479-519", "reason": "same trees, painted in shade; the bright picture has them shifted by half a width (shift_u: bright moved right by so many pixels fits, used by the check only)", "shift_u": 39, "k": 0.408, "r": 0.704},
+   {"dark": "background/14/B000", "bright": "background/15/B000", "where": "meadow, left", "reason": "same picture but for the shadow of the trees painted along its top (52 % of the pixels identical); AL22 uses the bright one here", "k": 0.64, "r": 0.6821},
+   {"dark": "background/14/C000", "bright": "background/15/C000", "where": "tree wall, left", "reason": "same trees, painted in shade; the bright picture has them shifted by half a width (shift_u: bright moved right by so many pixels fits, used by the check only); AL22 uses the bright one here", "shift_u": 39, "k": 0.408, "r": 0.7041},
+   {"dark": "background/18/A000", "bright": "background/10/A000", "where": "rock, both sides, chunks 461-478 513-577", "reason": "same picture as 9/A000, painted in shade", "k": 0.685, "r": 0.9062},
+   {"dark": "background/8/A000", "bright": "background/14/A000", "where": "grass above the cliff, right", "rejected": "14/A000 lacks the black rock edge along the top that joins the cliff; 7/A000 has it", "k": 0.78, "r": 0.8645},
+   {"dark": "background/14/A000", "bright": "background/7/A000", "where": "meadow verge, left", "rejected": "the normal meadow, used on both sides (15/A000 is the same picture); the twin has the rock edge of the cliff", "k": 0.777, "r": 0.8351},
+   {"dark": "background/15/A000", "bright": "background/7/A000", "where": "meadow verge, right", "rejected": "the normal meadow, used on both sides (14/A000 is the same picture); the twin has the rock edge of the cliff", "k": 0.777, "r": 0.8351}
+  ],
+  "AL3": [
+   {"dark": "background/4/A000", "bright": "background/5/A000", "where": "foot of the canyon wall, left", "reason": "same picture, painted in shade (dark towards the top); goes with 4/B000", "k": 0.971, "r": 0.9646},
+   {"dark": "background/4/B000", "bright": "background/5/B000", "where": "canyon wall, left", "reason": "same picture, painted in shade", "k": 0.672, "r": 0.9389},
+   {"dark": "background/4/C000", "bright": "background/5/C000", "where": "top of the canyon wall, left", "reason": "same picture, its rock painted in shade, the snow identical (63 % of the pixels); goes with 4/B000", "k": 0.958, "r": 0.9812},
+   {"dark": "background/8/A000", "bright": "background/16/A000", "where": "rock, left, chunks 0-41", "reason": "same picture, painted in shade", "k": 0.8, "r": 0.9684},
+   {"dark": "background/8/B000", "bright": "background/9/B000", "where": "snowy meadow, left, chunks 0-116", "reason": "same picture but for the shadow of the trees painted along its top (52 % of the pixels identical)", "k": 0.871, "r": 0.8632},
+   {"dark": "background/8/C000", "bright": "background/9/C000", "where": "tree wall, left, chunks 0-116 213-232", "reason": "same trees, painted in shade; the bright picture has them shifted by half a width (shift_u: bright moved right by so many pixels fits, used by the check only)", "shift_u": 39, "k": 0.607, "r": 0.7415},
+   {"dark": "background/13/A000", "bright": "background/14/A000", "where": "stone wall at the tunnel mouths, left", "reason": "same picture, painted in shade", "k": 0.675, "r": 0.935},
+   {"dark": "background/15/A000", "bright": "background/16/A000", "where": "rock, left", "reason": "same picture, painted in shade", "k": 0.83, "r": 0.971},
+   {"dark": "background/4/C000", "bright": "background/12/C000", "where": "top of the canyon wall, left", "rejected": "rock below the snow against snow only: another ground, not light", "k": 0.641, "r": 0.2999},
+   {"dark": "background/5/C000", "bright": "background/12/C000", "where": "top of the canyon wall, right", "rejected": "rock below the snow against snow only: another ground, not light", "k": 0.705, "r": 0.3885},
+   {"dark": "background/6/B000", "bright": "background/4/B000", "where": "wall of the long tunnel, chunks 154-159", "rejected": "painted for the tunnel like the pictures around it", "k": 0.413, "r": 0.8011}
+  ],
+  "AL1": [
+   {"dark": "background/4/A000", "bright": "background/5/A000", "where": "rock, left", "reason": "same picture, painted in shade", "k": 0.613, "r": 0.8674},
+   {"dark": "background/10/A000", "bright": "background/12/A000", "where": "meadow, right, chunks 289-355", "reason": "same picture but for its middle, painted as a shaded hollow; the slope falls away from the road and faces east", "k": 0.559, "r": 0.8082},
+   {"dark": "background/11/B000", "bright": "background/12/B000", "where": "meadow, left", "reason": "same picture but for the shadow of the trees painted along its top", "k": 0.629, "r": 0.6903},
+   {"dark": "background/11/C000", "bright": "background/12/C000", "where": "tree wall, left", "reason": "same trees, painted in shade; the bright picture has them shifted by half a width (shift_u: bright moved right by so many pixels fits, used by the check only)", "shift_u": 39, "k": 0.39, "r": 0.7107}
+  ],
+  "CL1": [
+   {"dark": "background/6/A000", "bright": "background/8/A000", "where": "green grass", "rejected": "green against dry grass: another ground, not light", "k": 0.781, "r": 0.8179},
+   {"dark": "background/7/A000", "bright": "background/8/A000", "where": "grass and gravel verges", "rejected": "another ground, not light: the grass turns from green to dry yellow with the distance from the road, no left and right copies", "k": 0.841, "r": 0.8796},
+   {"dark": "background/7/B000", "bright": "background/7/C000", "where": "grass and gravel verges", "rejected": "another ground, not light: the grass turns from green to dry yellow with the distance from the road, no left and right copies", "k": 0.768, "r": 0.8561},
+   {"dark": "background/8/A000", "bright": "background/7/C000", "where": "grass and gravel verges", "rejected": "another ground, not light: the grass turns from green to dry yellow with the distance from the road, no left and right copies", "k": 0.712, "r": 0.8131},
+   {"dark": "background/8/B000", "bright": "background/7/C000", "where": "gravel, right", "rejected": "another ground, only similar flipped", "k": 0.896, "r": 0.7962},
+   {"dark": "background/9/A000", "bright": "background/8/A000", "where": "green grass", "rejected": "green against dry grass: another ground, not light", "k": 0.781, "r": 0.8179},
+   {"dark": "background/17/B000", "bright": "background/7/C000", "where": "gravel, right", "rejected": "another ground, only similar flipped", "k": 0.896, "r": 0.7962}
+  ],
+  "CL2": [
+   {"dark": "background/9/A000", "bright": "background/10/A000", "where": "grass, left, chunks 0-11 74-96", "rejected": "same picture, painted in shade, but the slopes looked too bright and flat with it in NFSSE Reloaded (the author, 2026-12-27); goes with 9/B000", "k": 0.688, "r": 0.8767},
+   {"dark": "background/9/B000", "bright": "background/10/B000", "where": "grass, left", "rejected": "same picture, painted in shade, but the slopes looked too bright and flat with it in NFSSE Reloaded (the author, 2026-12-27); goes with 9/A000 and 9/C000", "k": 0.695, "r": 0.9431},
+   {"dark": "background/9/C000", "bright": "background/10/C000", "where": "grass, left", "rejected": "same picture, painted in shade, but the slopes looked too bright and flat with it in NFSSE Reloaded (the author, 2026-12-27); goes with 9/B000", "k": 0.924, "r": 0.9425},
+   {"dark": "background/5/C000", "bright": "background/10/C000", "where": "grass above the rock, left", "rejected": "the black rock edge at its foot joins the rock; the twin has none", "k": 0.842, "r": 0.8788},
+   {"dark": "background/6/A000", "bright": "background/10/A000", "where": "grass below the rock, right", "rejected": "the black rock edges at its top and bottom join the rock; the twin has none", "k": 0.795, "r": 0.9047},
+   {"dark": "background/8/A000", "bright": "background/9/C000", "where": "green meadow, left, chunks 97-141", "rejected": "green meadow against dry grass: another ground, only similar flipped", "k": 0.826, "r": 0.8445},
+   {"dark": "background/8/B000", "bright": "background/9/B000", "where": "green meadow, left, chunks 97-141", "rejected": "green meadow against dry grass: another ground, only similar flipped", "k": 0.888, "r": 0.8744},
+   {"dark": "background/10/A000", "bright": "background/9/C000", "where": "grass, right", "rejected": "another grass, not light", "k": 0.884, "r": 0.8571}
+  ],
+  "CL3": [
+   {"dark": "background/5/A000", "bright": "background/6/A000", "where": "grass, left", "rejected": "same picture, painted in shade, but the slopes looked too bright with it in NFSSE Reloaded, as on CL2 (the author, 2026-12-27); goes with 5/B000", "k": 0.704, "r": 0.9089},
+   {"dark": "background/5/B000", "bright": "background/6/B000", "where": "grass, left", "rejected": "same picture, painted in shade, but the slopes looked too bright with it in NFSSE Reloaded, as on CL2 (the author, 2026-12-27); goes with 5/A000 and 5/C000", "k": 0.692, "r": 0.9643},
+   {"dark": "background/5/C000", "bright": "background/6/C000", "where": "grass, left", "rejected": "same picture, painted in shade, but the slopes looked too bright with it in NFSSE Reloaded, as on CL2 (the author, 2026-12-27); goes with 5/B000", "k": 0.931, "r": 0.9724},
+   {"dark": "background/2/A000", "bright": "background/1/A000", "where": "forest road, chunks 107-158", "rejected": "the shade of the forest around it; the ground beside it has no bright pictures", "k": 0.74, "r": 0.8156},
+   {"dark": "background/3/C000", "bright": "background/6/C000", "where": "grass above the rock, left", "rejected": "another grass, not light", "k": 0.871, "r": 0.9036},
+   {"dark": "background/4/A000", "bright": "background/6/A000", "where": "grass below the rock, right", "rejected": "the black rock edge along its top joins the rock; the twin has none", "k": 0.801, "r": 0.9276},
+   {"dark": "background/6/A000", "bright": "background/5/C000", "where": "grass, right", "rejected": "another grass, not light", "k": 0.875, "r": 0.8959},
+   {"dark": "background/7/A000", "bright": "background/6/A000", "where": "grass above the coast, both sides", "rejected": "the normal grass (7/A000 and 8/A000 are the same picture), used on both sides", "k": 0.81, "r": 0.9418},
+   {"dark": "background/7/B000", "bright": "background/6/B000", "where": "sand, both sides", "rejected": "sand against grass: another ground, only similar flipped", "k": 0.749, "r": 0.8533},
+   {"dark": "background/8/A000", "bright": "background/6/A000", "where": "grass above the coast, both sides", "rejected": "the normal grass (7/A000 and 8/A000 are the same picture), used on both sides", "k": 0.81, "r": 0.9418},
+   {"dark": "background/8/B000", "bright": "background/6/B000", "where": "sand, both sides", "rejected": "sand against grass: another ground, only similar flipped", "k": 0.749, "r": 0.8533},
+   {"dark": "background/14/A000", "bright": "background/3/C000", "where": "forest floor, chunks 107-158", "rejected": "forest floor against grass: another ground", "k": 0.198, "r": 0.7926}
+  ],
+  "TR1": [
+   {"dark": "background/0/02B0", "bright": "background/0/03B0", "where": "sand, left", "rejected": "dark on the left in every direction of the closed loop, and TR5 uses the dark level on both sides: probably the colour of the ground, not light", "k": 0.784, "r": 0.8537},
+   {"dark": "background/0/04A0", "bright": "background/0/05C0", "where": "sand, left", "rejected": "dark on the left in every direction of the closed loop, and TR5 uses the dark level on both sides: probably the colour of the ground, not light", "k": 0.68, "r": 0.9287},
+   {"dark": "background/0/04B0", "bright": "background/0/05C0", "where": "sand, left", "rejected": "dark on the left in every direction of the closed loop, and TR5 uses the dark level on both sides: probably the colour of the ground, not light", "k": 0.78, "r": 0.9486},
+   {"dark": "background/0/07A0", "bright": "background/0/06A0", "where": "rock, left, chunks 82-101", "rejected": "07A0 has no bright twin (08A0 is another rock), so the wall stays as painted", "k": 0.689, "r": 0.8554},
+   {"dark": "background/0/07B0", "bright": "background/0/08B0", "where": "rock, left, chunks 82-101", "rejected": "07A0 has no bright twin (08A0 is another rock), so the wall stays as painted", "k": 0.768, "r": 0.8947},
+   {"dark": "background/0/07C0", "bright": "background/0/05C0", "where": "rock, left, chunks 82-101", "rejected": "07A0 has no bright twin (08A0 is another rock), so the wall stays as painted", "k": 0.767, "r": 0.7873},
+   {"dark": "background/0/08A0", "bright": "background/0/06A0", "where": "rock, right, chunks 81-101", "rejected": "rock against sand: another ground, only similar flipped", "k": 0.893, "r": 0.8499},
+   {"dark": "background/0/08B0", "bright": "background/0/06A0", "where": "rock, right, chunks 81-101", "rejected": "rock against sand: another ground, only similar flipped", "k": 0.806, "r": 0.8355},
+   {"dark": "background/0/09C0", "bright": "background/0/07B0", "where": "rock at the arches, chunks 91 102-103", "rejected": "only similar flipped, it would stand upside down", "k": 0.7, "r": 0.9331},
+   {"dark": "background/0/15B0", "bright": "background/0/04C0", "where": "ruins in the sand, left", "rejected": "another picture (ruins)", "k": 0.764, "r": 0.9056}
+  ],
+  "TR2": [
+   {"dark": "background/0/06B0", "bright": "background/0/18B0", "where": "grandstand, left, chunks 5-7", "rejected": "3 strips at the start, too small to matter", "k": 0.719, "r": 0.8793},
+   {"dark": "background/0/12B0", "bright": "background/0/12A0", "where": "asphalt", "rejected": "another picture (kerb), not light", "k": 0.771, "r": 0.2373},
+   {"dark": "background/0/12C0", "bright": "background/0/12A0", "where": "asphalt", "rejected": "another picture (kerb), not light", "k": 0.771, "r": 0.2373},
+   {"dark": "background/0/15B0", "bright": "background/0/02B0", "where": "verge, left", "rejected": "another picture (painted kerb), not light", "k": 0.749, "r": 0.6491},
+   {"dark": "background/0/17B0", "bright": "background/0/17C0", "where": "grass", "rejected": "another grass, not light", "k": 0.803, "r": 0.9125}
+  ],
+  "TR4": [
+   {"dark": "background/0/07B0", "bright": "background/0/08B0", "where": "house fronts", "rejected": "night track: other lit windows, not light and shade", "k": 0.792, "r": 0.739},
+   {"dark": "background/0/17B0", "bright": "background/0/12B0", "where": "ground", "rejected": "night track: the twin has a pool of coloured light", "k": 0.745, "r": 0.24}
+  ],
+  "TR5": [
+   {"dark": "background/0/02B0", "bright": "background/0/04B0", "where": "sand", "rejected": "another sand: the ground gets brighter with the distance from the road, the same pictures on both sides", "k": 0.774, "r": 0.9444},
+   {"dark": "background/0/03B0", "bright": "background/0/04B0", "where": "sand", "rejected": "another sand: the ground gets brighter with the distance from the road, the same pictures on both sides", "k": 0.774, "r": 0.9444},
+   {"dark": "background/0/04A0", "bright": "background/0/04B0", "where": "sand", "rejected": "another sand: the ground gets brighter with the distance from the road, the same pictures on both sides", "k": 0.883, "r": 0.9339},
+   {"dark": "background/0/04B0", "bright": "background/0/04C0", "where": "sand", "rejected": "another sand: the ground gets brighter with the distance from the road, the same pictures on both sides", "k": 0.833, "r": 0.9575},
+   {"dark": "background/0/05A0", "bright": "background/0/04B0", "where": "sand", "rejected": "another sand: the ground gets brighter with the distance from the road, the same pictures on both sides", "k": 0.883, "r": 0.9339},
+   {"dark": "background/0/05B0", "bright": "background/0/04C0", "where": "sand", "rejected": "another sand: the ground gets brighter with the distance from the road, the same pictures on both sides", "k": 0.833, "r": 0.9575},
+   {"dark": "background/0/06A0", "bright": "background/0/04B0", "where": "sand", "rejected": "another sand: the ground gets brighter with the distance from the road, the same pictures on both sides", "k": 0.883, "r": 0.9339},
+   {"dark": "background/0/06B0", "bright": "background/0/04C0", "where": "sand", "rejected": "another sand: the ground gets brighter with the distance from the road, the same pictures on both sides", "k": 0.833, "r": 0.9575},
+   {"dark": "background/0/07A0", "bright": "background/0/04C0", "where": "rock", "rejected": "rock against sand: another ground; the same pictures on both sides", "k": 0.662, "r": 0.875},
+   {"dark": "background/0/07B0", "bright": "background/0/04B0", "where": "rock", "rejected": "rock against sand: another ground; the same pictures on both sides", "k": 0.724, "r": 0.8632},
+   {"dark": "background/0/07C0", "bright": "background/0/04C0", "where": "rock", "rejected": "rock against sand: another ground; the same pictures on both sides", "k": 0.815, "r": 0.8038},
+   {"dark": "background/0/08A0", "bright": "background/0/04C0", "where": "rock", "rejected": "rock against sand: another ground; the same pictures on both sides", "k": 0.662, "r": 0.875},
+   {"dark": "background/0/08B0", "bright": "background/0/04B0", "where": "rock", "rejected": "rock against sand: another ground; the same pictures on both sides", "k": 0.724, "r": 0.8632},
+   {"dark": "background/0/08C0", "bright": "background/0/04C0", "where": "rock", "rejected": "rock against sand: another ground; the same pictures on both sides", "k": 0.815, "r": 0.8038},
+   {"dark": "background/0/09C0", "bright": "background/0/02B0", "where": "rock at the arches, chunks 91 102-103", "rejected": "rock against sand: another ground", "k": 0.508, "r": 0.8332},
+   {"dark": "background/0/10A0", "bright": "background/0/04B0", "where": "sand", "rejected": "another sand: the ground gets brighter with the distance from the road, the same pictures on both sides", "k": 0.883, "r": 0.9339},
+   {"dark": "background/0/10B0", "bright": "background/0/04C0", "where": "sand", "rejected": "another sand: the ground gets brighter with the distance from the road, the same pictures on both sides", "k": 0.833, "r": 0.9575},
+   {"dark": "background/0/11A0", "bright": "background/0/04B0", "where": "sand", "rejected": "another sand: the ground gets brighter with the distance from the road, the same pictures on both sides", "k": 0.883, "r": 0.9339},
+   {"dark": "background/0/12B0", "bright": "background/0/04B0", "where": "verge with paving", "rejected": "another picture (paving)", "k": 0.798, "r": 0.8807},
+   {"dark": "background/0/15B0", "bright": "background/0/04C0", "where": "ruins in the sand", "rejected": "another picture (ruins)", "k": 0.779, "r": 0.9078}
+  ],
+  "TR6": [
+   {"dark": "background/0/05A0", "bright": "background/0/06A0", "where": "foot of the canyon wall, left", "reason": "same picture, painted in shade (2 pixels higher); goes with 05B0", "k": 0.675, "r": 0.836},
+   {"dark": "background/0/05B0", "bright": "background/0/06B0", "where": "canyon wall, left", "reason": "same picture but for the shadow painted along its top", "k": 0.708, "r": 0.6359},
+   {"dark": "background/0/05C0", "bright": "background/0/06C0", "where": "top of the canyon wall, left", "reason": "same rock, painted in shade, some cracks differ; goes with 05B0", "k": 0.538, "r": 0.9088},
+   {"dark": "background/0/11A0", "bright": "background/0/08A0", "where": "sand at the wall foot, chunks 194-208 215-248", "rejected": "the shadow is painted against the dark foot of 11B0, which has no twin", "k": 0.852, "r": 0.6274},
+   {"dark": "background/0/11B0", "bright": "background/0/06C0", "where": "wall, both sides, chunks 194-208", "rejected": "the twin has a cut-out top edge, it would leave holes in the middle of the wall", "k": 0.751, "r": 0.8891}
+  ],
+  "TR7": [
+   {"dark": "background/0/03C0", "bright": "background/0/04C0", "where": "dark machinery and light strips", "rejected": "another picture, not light", "k": 0.382, "r": 0.0305},
+   {"dark": "background/0/04B0", "bright": "background/0/03C0", "where": "dark machinery and light strips", "rejected": "another picture, not light", "k": 0.33, "r": 0.445}
   ]
  }
 }
