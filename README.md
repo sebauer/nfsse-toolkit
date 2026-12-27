@@ -34,10 +34,10 @@ nfsse-enhanced.
 | `pbs.py` | PBS car specs (SIMDATA/CARSPECS/*.PBS): decode, field map, JSON export and rebuild |
 | `tri.py` | TRI track files (SIMDATA/MISC/<track>.TRI): reader for the "virtual road", JSON export |
 | `fam.py` | track texture families (SIMDATA/?TRACKFM/<track>_*.FAM): container reader, horizon, texture (by glb material name) and animated-prop export |
-| `track_glb.py` | track model exporter (terrain, fences, sprite and 3D props from the TRI and a FAM) laid out like the converter's glb, fences by the EXE's rules; the command line for the modules below (`export`, `compare`, `overlaps`, `shadows`, `shapes`, `famdiff`) |
+| `track_glb.py` | track model exporter (terrain, fences, sprite and 3D props from the TRI and a FAM) laid out like the converter's glb, fences by the EXE's rules; the command line for the modules below (`export`, `compare`, `overlaps`, `shadows`, `sides`, `shapes`, `famdiff`) |
 | `glb_write.py` | glb writer (flat-shaded meshes in the converter + Blender layout) and reader, for `track_glb.py` |
 | `track_overlaps.py` | terrain overlapping a far road part (hairpins of CL3, AL2 / AL22): cut and listed for Reloaded (`track_glb.py overlaps`) |
-| `painted_shadows.py` | painted roof shadows (darker copies of open-road textures) found per FAM (`track_glb.py shadows`, list `painted_shadows.json`); export gives them their bright twin |
+| `painted_shadows.py` | painted roof shadows (darker copies of open-road textures) found per FAM (`track_glb.py shadows`, list `painted_shadows.json`) and shade painted into walls and verges (hand-made list `painted_sides.json`, checked by `track_glb.py sides`); export gives both their bright twin |
 | `track_compare.py` | our track model against a converter glb node by node (`track_glb.py compare`), terrain shapes and FAM part 0 checks (`shapes`, `famdiff`) |
 | `bnk.py` | EA sound banks (SIMDATA/SOUNDBNK/*.BNK): list the slots, export them as WAV |
 | `dash.py` | cockpit archives (SIMDATA/(G)DASH/<car>DH.FSH): export the dashboard art and its animation data |
@@ -63,6 +63,7 @@ python3 nfsse/fam.py texcheck <track 001.FAM> <track.glb>          # export == t
 python3 nfsse/track_glb.py export <track.TRI> <track.FAM> <out.glb>  # terrain glb (textures need numpy + Pillow)
 python3 nfsse/track_glb.py compare <track.TRI> <track.FAM> <converter.glb> [--textures]  # == the converter glb?
 python3 nfsse/track_glb.py shadows <game>/SIMDATA [--write]         # painted roof shadows -> nfsse/painted_shadows.json
+python3 nfsse/track_glb.py sides <game>/SIMDATA                    # check nfsse/painted_sides.json, print candidates
 python3 nfsse/bnk.py info   <file.BNK | dir>                       # slots, formats, loops
 python3 nfsse/bnk.py export <file.BNK | dir> <out dir>             # WAV per slot + JSON per bank
 python3 nfsse/dash.py info   <game>/SIMDATA/DASH <car>             # shapes and point lists

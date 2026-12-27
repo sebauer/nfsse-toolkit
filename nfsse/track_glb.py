@@ -12,8 +12,9 @@ drawn_by_game) are left out; the converter's glb has them as untextured (white) 
 terrain column, height, texture) come from the game's EXE (docs/EXE.md "Fences"), not from the converter.
 Terrain triangles that overlap the terrain of a far-away road part are cut along its outline into extra meshes
 '<strip>_over<k>' (track_overlaps.py; export only, for NFSSE Reloaded's per-leg display). Painted shadows (darker
-copies of open-road textures under bridges and arches, listed in painted_shadows.json) get their bright twin's
-picture in the glb (painted_shadows.py, fam.unpaint; export only, compare lists them).
+copies of open-road textures under bridges and arches, listed in painted_shadows.json) and painted sides (walls and
+verges with the shade painted in, painted_sides.json) get their bright twin's picture in the glb (painted_shadows.py,
+fam.unpaint; export only, compare lists them).
 
 Modules: track_glb.py (this file: terrain, fences, props, export, the command line), glb_write.py (glb writer and
 reader), track_overlaps.py (overlap split), painted_shadows.py (painted shadow search), track_compare.py (compare,
@@ -36,6 +37,9 @@ shapes, famdiff).
                                    painted shadows (darker copies of open-road textures under roofs) of every track
                                    and FAM (001, T01, R01), see painted_shadows.py; --write updates the reviewed list
                                    painted_shadows.json (keeps hand-made entries), which export follows
+  python3 track_glb.py sides   <SIMDATA dir>
+                                   painted sides: checks the hand-made list painted_sides.json (export follows it too)
+                                   against the FAMs and prints candidates not looked at yet; writes nothing
   python3 track_glb.py shapes  <track.TRI> <track.FAM>
                                    the terrain materials against the FAM's part 0 shapes (which ones do not exist)
   python3 track_glb.py famdiff <a.FAM> <b.FAM>
@@ -512,7 +516,7 @@ def track_name(path):
 
 def _pngs(fam_bytes, fam_name=''):
     """{material: PNG bytes} of the FAM's textures (needs numpy and Pillow), or None; fam_name: the FAM's file name
-    (fam.LISTED_PAL; the painted shadows listed for it in painted_shadows.json get their bright twin, fam.unpaint)"""
+    (fam.LISTED_PAL; the painted shadows and sides listed for it get their bright twin, fam.unpaint)"""
     try:
         import io
         import fam
@@ -521,7 +525,7 @@ def _pngs(fam_bytes, fam_name=''):
         return None
     out = {}
     tx = fam.textures(fam_bytes, listed=fam.LISTED_PAL.get(fam_name.upper(), ()))
-    for k, (a, _src) in fam.unpaint(tx, fam_name).items():      # painted shadows: the bright twin (fam.unpaint)
+    for k, (a, _src) in fam.unpaint(tx, fam_name).items():      # painted shadows and sides: the bright twin
         b = io.BytesIO(); Image.fromarray(a).save(b, 'PNG'); out[k] = b.getvalue()
     return out
 
@@ -587,8 +591,8 @@ def main(a):
               'only; compared above unsplit), plan area max difference %.2g m2' % (
                   'overlaps', sp['strips'], sp['pieces'], sp['fences'], sp['props'], sp['area_max']))
         up = r['unpaint']
-        print('  %-14s %d listed (intended, export only: painted_shadows.json, their bright twin embedded; compared '
-              'above as the FAM has them) %s' % ('painted shadow', len(up), ' '.join(
+        print('  %-14s %d listed (intended, export only: painted_shadows.json and painted_sides.json, their bright twin embedded; '
+              'compared above as the FAM has them) %s' % ('painted shadow', len(up), ' '.join(
                   '%s<-%s' % (k.split('/', 1)[1], v.split('/', 1)[1]) for k, v in sorted(up.items()))))
         for k in ('only_ours', 'only_ref', 'mesh_name', 'material', 'rotation', 'tri_count', 'winding'):
             print('  %-14s %d %s' % (k, len(r[k]), r[k][:5] if r[k] else ''))
@@ -628,6 +632,11 @@ def main(a):
                     ' '.join(map(str, e['chunks'][:8])) + (' ...' if len(e['chunks']) > 8 else ''),
                     ('  MANUAL: ' + e['manual'] if e.get('manual') else '') +
                     ('  inherited from ' + e['inherited'] if e.get('inherited') else '')))
+    elif len(a) >= 2 and a[0] == 'sides':
+        from painted_shadows import sides_report
+        lines, ok = sides_report(a[1])
+        print('\n'.join(lines))
+        sys.exit(0 if ok else 1)
     elif len(a) >= 3 and a[0] == 'shapes':
         from track_compare import shapes_report
         shapes_report(a[1], a[2])

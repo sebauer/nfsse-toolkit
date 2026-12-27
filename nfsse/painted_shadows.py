@@ -19,6 +19,10 @@ variant texture export (fam.unpaint) follow. Rule, from the data of all 16 track
     ceiling dark too, so the bright road under them looked wrong (AL3 seg 612); the rule cannot tell them from
     bridges (runs of 12 tunnel nodes on AL1 and on CY2), so it stays a reviewed list entry.
 
+Painted sides (same section of FORMATS.md): the game also paints sun and shade into the walls and verges of the open
+road (CY1 ... CY3). Which of those get their bright twin is chosen by hand in fam.SIDES_PATH (painted_sides.json), apart from
+the rule and the list above; sides_report() (command `sides`) checks that list and prints further candidates.
+
 Needs numpy and Pillow (fam.textures).
 """
 import json, os
@@ -35,6 +39,8 @@ SHADOW_MODES = (4, 7, 9, 12, 13)
 SHADOW_FAMS = (('ETRACKFM', '001'), ('NTRACKFM', 'T01'), ('NTRACKFM', 'R01'))
 SHADOW_TRACKS = ('AL1', 'AL2', 'AL3', 'CL1', 'CL2', 'CL3', 'CY1', 'CY2', 'CY3', 'TR1', 'TR2', 'TR3', 'TR4', 'TR5',
                  'TR6', 'TR7')
+SIDE_R = 0.78           # sides_report: darker copy (the weakest pair of the list: CY2 15/B000, 0.789)
+SIDE_BAND = 0.4         # or a shade band: at least this share of the pixels identical (CY1 7/B000 0.52)
 
 
 def texture_id(material, closed):
@@ -151,3 +157,64 @@ def _shadows_json(js):
         lines += ['   %s%s' % (json.dumps(e), ',' if j + 1 < len(es) else '') for j, e in enumerate(es)]
         lines.append('  ]%s' % (',' if i + 1 < len(fams) else ''))
     return '\n'.join(lines + [' }', '}', ''])
+
+
+def _mean(a):
+    return float(a[..., :3][a[..., 3] > 0].mean())
+
+
+def side_fit(dark, bright):
+    """(k, r, flip, same) of the best of bright as it is, 'flip u' and 'flip v' (shadow_fit), same = share of identical
+    pixels unflipped; None if the sizes or masks differ"""
+    fits = [(f, nm) for f, nm in ((shadow_fit(dark, bright), ''), (shadow_fit(dark, bright[:, ::-1]), 'flip u'),
+                                  (shadow_fit(dark, bright[::-1]), 'flip v')) if f]
+    if not fits: return None
+    (k, r), flip = max(fits, key=lambda x: x[0][1])
+    return k, r, flip, float((dark[..., :3] == bright[..., :3]).all(2).mean())
+
+
+def sides_report(simdata):
+    """read only: per track painted_sides.json against every FAM it applies to (error: a picture missing, or the dark
+    one not darker) and, from 001, the open candidates: a darker copy (r >= SIDE_R, k < SHADOW_K) or a picture with a
+    shade band (SIDE_BAND) of an open-road texture, its dark one in neither list; only the best twin each. -> the lines,
+    whether there was no error"""
+    out, ok = [], True
+    for tr in SHADOW_TRACKS:
+        fams = [(v, p) for v, p in ((v, os.path.join(simdata, folder, '%s_%s.FAM' % (tr, v))) for folder, v in
+                                    SHADOW_FAMS + (('GTRACKFM', '001'),)) if os.path.exists(p)]
+        if not any(v == '001' for v, _p in fams): continue
+        fams = list({v: (v, p) for v, p in reversed(fams)}.values())        # 001: ETRACKFM before GTRACKFM
+        tx = {v: {k: a for k, (a, _s) in fam.textures(open(p, 'rb').read()).items()} for v, p in fams}
+        es = fam.side_entries('%s_001.FAM' % tr)
+        for e in es:
+            vals = []
+            for v in sorted(tx):
+                if not fam.side_entries('%s_%s.FAM' % (tr, v)): continue
+                a, b = tx[v].get(e['dark']), tx[v].get(e['bright'])
+                f = side_fit(a, b) if a is not None and b is not None else None
+                if f is None or _mean(a) >= _mean(b): ok = False
+                vals.append('%s %s' % (v, 'k %.3f r %.4f%s' % (f[0], f[1], ' ' + f[2] if f[2] else '') if f else 'MISSING'))
+            out.append('%s %-8s %-18s <- %-18s %s' % (tr, 'rejected' if e.get('rejected') else 'listed', e['dark'],
+                                                      e['bright'], ' | '.join(vals)))
+        d = open(os.path.join(simdata, 'MISC', tr + '.TRI'), 'rb').read()
+        t = tri.parse(d)
+        modes = [n['mode'] for n in t['nodes']]
+        use = {}
+        for c, rec in enumerate(chunks(d)):
+            for tid in rec['textures']: use.setdefault(texture_name(tid, t['closed']), []).append(c)
+        cov = {m: sum(modes[(4 * c + j) % len(modes)] in SHADOW_MODES for c in cs for j in range(4)) / (4 * len(cs))
+               for m, cs in use.items()}
+        done = {e['dark'] for e in es} | {e['dark'] for e in json.load(open(fam.SHADOWS_PATH))['fams'].get(
+            '%s_001.FAM' % tr, [])}
+        x = tx['001']
+        for dk in sorted(k for k in use if k in x and k not in done):
+            best = None
+            for bk in sorted(k for k in use if k in x and k != dk and cov[k] <= SHADOW_OPEN):
+                f = side_fit(x[dk], x[bk])
+                if f is None or f[0] >= SHADOW_K or _mean(x[dk]) >= _mean(x[bk]): continue
+                if (f[1] >= SIDE_R or f[3] >= SIDE_BAND) and (best is None or f[1] > best[0][1]): best = (f, bk)
+            if best:
+                (k, r, flip, same), bk = best
+                out.append('%s %-8s %-18s <- %-18s k %.3f r %.4f %s identical %.2f, covered %.2f, %d strips' % (
+                    tr, 'new', dk, bk, k, r, flip, same, cov[dk], len(use[dk])))
+    return out, ok

@@ -118,8 +118,22 @@ pairs. TR1 `13A0` (road under the arches) is a darker repaint at another size, n
 tunnels (CY1 ... CY3, TR3, TR4, TR6, TR7) have their own pictures, not copies. `nfsse/painted_shadows.json` is the
 reviewed list (names and numbers only); `track_glb.py export` and `fam.py textures` give a listed dark copy its bright
 twin's picture, for renderers with real light and shadow. Entries marked `keep` stay painted: the long tunnels of AL1,
-AL3 and CL2 paint walls and ceiling dark as well, and the bright road under them did not fit (only bridges and arches
-of CY1, CY2, TR1, TR5 are unpainted).
+AL3 and CL2 paint walls and ceiling dark as well, and the bright road under them did not fit (of the roof shadows only
+those under the bridges and arches of CY1, CY2, TR1, TR5 are unpainted).
+
+**Painted sides.** The city tracks CY1, CY2 and CY3 also paint the sun into the open road: the walls on the right
+(texture slots 0 ... 4 of a chunk) use a bright picture, those on the left (slots 5 ... 9) a dark copy of it under a
+texture id of its own (k 0.23 ... 0.57, CY1 `13/A000` = `14/A000` in shade), and the grass on the left has the
+shadow of the wall painted as a band along its top (CY1 `7/B000`, `13/B000`, CY3 `8/A000`; the rest of the picture is
+pixel-identical to `8/B000`, `14/B000`, `9/A000`). CY1's striped wall in the short underpasses (`6/A000`) is a third
+copy. The search rule above does not cover them: most lie on open road, and the bands and palette steps push the
+correlation down to 0.75. They are chosen by hand in `nfsse/painted_sides.json`: one list per track for `001`, `T01`
+and `R01` (all three have both pictures, the dark one darker in each), one line per pair with place, reason, k and r;
+14 pairs, plus 4 that were looked at and left alone (`rejected`: green against dry grass on CY1, two tunnel and bridge
+pictures of CY2). `fam.shadow_pairs` merges both lists, so `track_glb.py export` and `fam.py textures` replace these
+too, and raises an error if they contradict each other. No command writes the file; `track_glb.py sides <SIMDATA>`
+checks it against the FAMs and prints further candidates of all tracks (most of them are other ground, not light, so
+each needs a look). The other tracks are not reviewed yet.
 
 The horizon `horz` is an 8-bit shape (`0x7b`): 640 pixels wide and 97 to 130 high on the open roads,
 456 to 960 wide and 110 to 279 high on the circuits (TR). 640 pixels cover 180° of heading on the open
