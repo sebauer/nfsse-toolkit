@@ -312,6 +312,7 @@ so it may live in a repository. JSON (UTF-8):
 {
  "format": "nfsse-car-materials/1",
  "car": "F512TR",
+ "paint": "solid",                      optional: a solid paint, drawn without metallic flakes (missing = metallic)
  "source": "heuristic (car_materials.py suggest) + hand corrections (regions)",   free text
  "paint_hue_deg": 5.0,                  the heuristic's paint hue (null: white / silver / black car,
  "paint_grey_value": 0.7,                then the paint's grey value); informative only
@@ -337,6 +338,11 @@ seals, underside), chrome (chrome, headlight reflectors and lenses, exhaust tips
 brake and indicator lenses). Regions: `rect` [u0, v0, u1, v1] or `poly` [[u, v], ...] in UV coordinates (0 ... 1,
 v down as in the picture) or, with `"px": true`, in texels of `size` (x right, y down); a texel belongs to a region
 if its centre lies inside. A texture without an entry, or a car without a map, is paint everywhere.
+
+`paint` (top level, 2026-12-28) is about the paint of the whole car, not about texels: `"solid"` is the only value;
+without the field the paint is metallic, any other value is a warning in NFSSE Reloaded (drawn as metallic) and a
+problem in `check`. It is set by hand: `suggest` never proposes it, but keeps it when it overwrites a map that has it.
+The fine class maps do not depend on it.
 
 ```
 python3 nfsse/car_materials.py suggest <car model dir> <out.json>            # first proposal (colour heuristic)

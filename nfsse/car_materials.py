@@ -7,6 +7,7 @@ docs/FORMATS.md "Car material maps". The maps hold class letters and UV rectangl
 the game, so they can live in a repository (NFSSE Reloaded: data/materials/<CAR>.json).
 
   python3 car_materials.py suggest <car model dir> <out.json>         first proposal by colour heuristics
+                                                                     (an existing <out.json> keeps its 'paint' field)
   python3 car_materials.py preview <car model dir> <map.json> <out.png> [scale]
                                                                      the textures with the classes tinted in
   python3 car_materials.py check   <map.json> [<car model dir>]       validate (letters, sizes, regions)
@@ -174,6 +175,19 @@ def suggest(d, low=True):
     return out
 
 
+def keep_paint(m, path):
+    """Map `m` with the top-level field 'paint' (set by hand, e.g. "solid") of the map already at `path`, right after
+    'car'; `m` unchanged when there is no such file or field."""
+    if not os.path.exists(path): return m
+    with open(path, encoding='utf-8') as f: old = json.load(f)
+    if 'paint' not in old: return m
+    out = {}
+    for k, v in m.items():
+        out[k] = v
+        if k == 'car': out['paint'] = old['paint']
+    return out
+
+
 def rasterize(entry, size=None):
     """Class letters (H x W array) of one texture entry: default, then the grid (scaled nearest to `size`),
     then the regions in order. Regions: {'class': name, 'rect': [u0, v0, u1, v1]} or {'class': name,
@@ -337,6 +351,7 @@ def check(m, d=None, low=True):
     """A list of problems of map `m` (empty = valid); with `d` also against the car's textures."""
     err = []
     if m.get('format') != FORMAT: err.append('format is not %s' % FORMAT)
+    if m.get('paint', 'solid') != 'solid': err.append('paint: unknown value %r (drawn as metallic)' % (m['paint'],))
     tx = m.get('textures')
     if not isinstance(tx, dict) or not tx: return err + ['no textures']
     for n, e in tx.items():
@@ -399,7 +414,7 @@ def main(a):
     low = '--no-low' not in a
     a = [x for x in a if x != '--no-low']
     if len(a) >= 3 and a[0] == 'suggest':
-        m = suggest(a[1], low)
+        m = keep_paint(suggest(a[1], low), a[2])
         _write(m, a[2])
         for n, e in m['textures'].items():
             if e.get('grid'):
